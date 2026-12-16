@@ -1,9 +1,10 @@
 import { attributesModule, eventListenersModule, h, init, type VNode } from 'snabbdom';
-import { cycleDay, includes, monthDays, periods, today, type Period } from '@orbit/cycle';
+import { cycleDay, includes, monthDays, periods, today, type Period } from '@eile/cycle';
 import '@fontsource-variable/dm-sans/index.css';
 import '@fontsource/fraunces/latin-700.css';
 import './style.css';
 
+// Keep the original key so the rename preserves existing browser records.
 const key = 'orbit.periods.v1';
 const patch = init([attributesModule, eventListenersModule]);
 let root: VNode | Element = document.querySelector('#app')!;
@@ -87,7 +88,7 @@ function dataPanel() {
     const file = new Blob([JSON.stringify(entries, null, 2)], { type: 'application/json' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(file);
-    link.download = 'orbit.json';
+    link.download = 'eile.json';
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
@@ -99,7 +100,7 @@ function dataPanel() {
       const imported = periods(JSON.parse(await file.text()));
       if (confirm('Replace all local records with ' + imported.length + ' entries from this file?')) save(imported);
     } catch {
-      dialog().querySelector('[role=alert]')!.textContent = 'Could not read this file. Choose a valid Orbit export.';
+      dialog().querySelector('[role=alert]')!.textContent = 'Could not read this file. Choose a valid Eile export.';
     }
     input.value = '';
   }
@@ -108,7 +109,7 @@ function dataPanel() {
     button('Download JSON', 'primary w-full', download, { disabled: !!error }),
     h('label', { attrs: { class: 'block mt-5' } }, ['Restore from JSON', h('input', { attrs: { type: 'file', accept: '.json' }, on: { change: restore } })]),
     ...(!error && entries.length ? [button('Delete all records', 'danger mt-5 w-full', () => {
-      if (confirm('Permanently delete all Orbit records from this browser?')) save([]);
+      if (confirm('Permanently delete all Eile records from this browser?')) save([]);
     })] : []),
   ]);
 }
@@ -163,7 +164,7 @@ function render() {
   }
   root = patch(root, h('div#app', [
     h('header', { attrs: { class: 'flex items-center' } }, [
-      h('a', { attrs: { class: 'brand flex items-center', href: '/', 'aria-label': 'Orbit home' } }, [h('img', { attrs: { src: '/mark.svg', alt: '' } }), 'Orbit']),
+      h('a', { attrs: { class: 'brand flex items-center', href: '/', 'aria-label': 'Eile home' } }, [h('img', { attrs: { src: '/mark.svg', alt: '' } }), 'Eile']),
       h('nav', { attrs: { class: 'flex items-center' } }, [tab('Calendar', false), tab('History', true)]),
       button('Your data', 'data ml-auto', dataPanel),
     ]),

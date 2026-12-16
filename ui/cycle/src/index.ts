@@ -29,7 +29,7 @@ function validDate(s: unknown): s is string {
 
 // A missing end means unknown duration. Never manufacture bleeding days.
 export function periods(input: unknown, asOf = today()): Period[] {
-  if (!Array.isArray(input)) throw Error('Expected an Orbit data file.');
+  if (!Array.isArray(input)) throw Error('Expected an Eile data file.');
   const rows = input.map(item => {
     const { start, end } = item ?? {};
     if (!validDate(start) || (end !== undefined && !validDate(end))) throw Error('Check the dates.');
