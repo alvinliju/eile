@@ -11,7 +11,7 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open [the landing page](http://127.0.0.1:5173/) or go straight to [the tracker](http://127.0.0.1:5173/app/). The Source code viewer loads project files locally.
+Open [the landing page](http://127.0.0.1:5173/) or go straight to [the tracker](http://127.0.0.1:5173/app/). Edit the landing page text directly in `ui/site/index.html`.
 
 Pick a date to record a period. Select a logged date or a history entry to edit the end date or delete it. Cycle day counts from the last recorded start, inclusive. The app makes no forecasts.
 
