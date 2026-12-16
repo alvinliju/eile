@@ -1,0 +1,6 @@
+{
+  "name": "@orbit/cycle",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts"
+}

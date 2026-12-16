@@ -1,0 +1,31 @@
+# Orbit
+
+A local period calendar built with Snabbdom, TypeScript, Tailwind CSS and Vite. Orbit is the working name.
+
+## Run
+
+Use Node 24 and pnpm 10.6.1. From the repository root run:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+Open [127.0.0.1:5173](http://127.0.0.1:5173/). Pick a date to record a period. Select a logged date or a history entry to edit the end date or delete it. Cycle day counts from the last recorded start, inclusive. The app makes no forecasts.
+
+## Layout
+
+- `ui/site` contains the browser UI, styles, local assets and storage.
+- `ui/cycle` contains date logic, validation and tests. It has no DOM or framework dependency.
+
+Run `pnpm test` for the date tests, `pnpm check` for type checking, and `pnpm build` to type-check and build static files into `ui/site/dist`.
+
+## Data
+
+Use fictional data during development. Dates live unencrypted in this browser's local storage under `orbit.periods.v1`. Changing browser profiles, hostname or port changes which records you see. Clearing site data deletes them. There is no account, analytics, API or automatic backup.
+
+**Your data** downloads a plain JSON array or restores one after confirmation. Restore replaces all records. An omitted end date means the duration is unknown.
+
+```json
+[{"start":"2025-03-05"},{"start":"2025-02-05","end":"2025-02-09"}]
+```
