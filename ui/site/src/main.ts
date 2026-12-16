@@ -163,7 +163,7 @@ function render() {
   }
   root = patch(root, h('div#app', [
     h('header', { attrs: { class: 'flex items-center' } }, [
-      h('div', { attrs: { class: 'brand flex items-center' } }, [h('img', { attrs: { src: '/mark.svg', alt: '' } }), 'Orbit']),
+      h('a', { attrs: { class: 'brand flex items-center', href: '/', 'aria-label': 'Orbit home' } }, [h('img', { attrs: { src: '/mark.svg', alt: '' } }), 'Orbit']),
       h('nav', { attrs: { class: 'flex items-center' } }, [tab('Calendar', false), tab('History', true)]),
       button('Your data', 'data ml-auto', dataPanel),
     ]),

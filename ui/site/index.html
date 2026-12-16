@@ -3,13 +3,93 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#643d91">
+    <meta name="theme-color" content="#fbfaff">
+    <meta name="description" content="Orbit is a free period tracker that keeps your dates in your browser. Log a period, check your cycle day and review your history without an account.">
     <link rel="icon" href="/mark.svg">
-    <title>Orbit · Period tracker</title>
+    <title>Orbit · Simple period tracking</title>
+    <script type="module" src="/src/home.ts"></script>
   </head>
   <body>
-    <div id="app"></div>
-    <dialog aria-labelledby="title"><section></section></dialog>
-    <script type="module" src="/src/main.ts"></script>
+    <header>
+      <a class="wordmark" href="/" aria-label="Orbit home"><span></span>Orbit</a>
+      <nav aria-label="About Orbit">
+        <button data-panel="guide">How it works</button>
+        <button data-panel="privacy">Privacy</button>
+        <button data-panel="source" class="source">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/></svg>
+          Source<span> code</span>
+        </button>
+      </nav>
+    </header>
+    <main>
+      <section>
+        <h1>Period tracking,<br><em>made simple.</em></h1>
+        <p>Log your period and see your cycle history. Your dates stay in your browser.</p>
+        <div class="action">
+          <a href="/app/">Open Orbit <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+          <span>Free. No sign-up.</span>
+        </div>
+      </section>
+      <div class="art" aria-hidden="true">
+        <svg viewBox="0 0 560 560" class="orbit">
+          <defs>
+            <path id="shine" d="M0-16Q1-1 12 0Q1 1 0 16Q-1 1-12 0Q-1-1 0-16"/>
+            <radialGradient id="peach" cx=".32" cy=".24" r=".8">
+              <stop stop-color="#ffedb1"/><stop offset=".55" stop-color="#ffac76"/><stop offset="1" stop-color="#f67589"/>
+            </radialGradient>
+            <radialGradient id="lilac" cx=".3" cy=".26" r=".78">
+              <stop stop-color="#f4dcff"/><stop offset=".58" stop-color="#b192fa"/><stop offset="1" stop-color="#7448c5"/>
+            </radialGradient>
+          </defs>
+          <g stroke="#b8a4ed" fill="none" transform="rotate(-33 280 280)">
+            <ellipse cx="280" cy="280" rx="312" ry="158"/>
+            <ellipse cx="280" cy="280" rx="333" ry="174" stroke-dasharray="2 7" stroke-linecap="round"/>
+          </g>
+          <circle cx="43" cy="338" r="12" fill="url(#peach)"/>
+          <circle cx="515" cy="208" r="8" fill="url(#lilac)"/>
+          <circle cx="150" cy="60" r="7" fill="url(#lilac)"/>
+          <g fill="#9363df">
+            <use href="#shine" transform="translate(74 146) scale(1.2)"/>
+            <use href="#shine" transform="translate(100 120) scale(.53)"/>
+            <use href="#shine" transform="translate(472 427) scale(.86)"/>
+            <circle cx="65" cy="207" r="3"/><circle cx="372" cy="496" r="3"/>
+          </g>
+          <g fill="#ff9866">
+            <use href="#shine" transform="translate(483 306) scale(1.1)"/>
+            <use href="#shine" transform="translate(427 459) scale(.52)"/>
+            <circle cx="64" cy="115" r="3"/>
+          </g>
+        </svg>
+        <div class="calendar">
+          <i></i><i></i>
+          <div class="month">March</div>
+          <div class="dates"></div>
+        </div>
+        <img src="/planet.svg" alt="" width="380" height="218">
+      </div>
+    </main>
+    <dialog id="guide" aria-labelledby="guide-heading">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2 id="guide-heading">How Orbit works</h2>
+      <ol>
+        <li><strong>Pick a start date.</strong> Select a day on the calendar. You can leave the end date blank and add it later.</li>
+        <li><strong>Check your cycle day.</strong> Orbit counts from the most recent start date. Your first day is day one.</li>
+        <li><strong>Look back.</strong> Open History to review, edit or delete a period.</li>
+      </ol>
+      <a href="/app/">Open Orbit →</a>
+    </dialog>
+    <dialog id="privacy" aria-labelledby="privacy-heading">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2 id="privacy-heading">Your dates stay here</h2>
+      <p>Orbit saves dates in this browser’s local storage. It has no ads, analytics or cloud sync.</p>
+      <p><strong>Records and exports are unencrypted.</strong> Anyone with access to this browser profile can see them. Use fictional dates while trying this prototype.</p>
+      <p>Clearing site data deletes your records. In the tracker, open <strong>Your data</strong> to download, restore or delete them.</p>
+    </dialog>
+    <dialog id="source" aria-labelledby="source-heading">
+      <form method="dialog"><button aria-label="Close">×</button></form>
+      <h2 id="source-heading">Orbit source code</h2>
+      <select aria-label="Project file"></select>
+      <pre tabindex="0"><code></code></pre>
+    </dialog>
   </body>
 </html>

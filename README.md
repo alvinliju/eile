@@ -11,14 +11,16 @@ pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-Open [127.0.0.1:5173](http://127.0.0.1:5173/). Pick a date to record a period. Select a logged date or a history entry to edit the end date or delete it. Cycle day counts from the last recorded start, inclusive. The app makes no forecasts.
+Open [the landing page](http://127.0.0.1:5173/) or go straight to [the tracker](http://127.0.0.1:5173/app/). The Source code viewer loads project files locally.
+
+Pick a date to record a period. Select a logged date or a history entry to edit the end date or delete it. Cycle day counts from the last recorded start, inclusive. The app makes no forecasts.
 
 ## Layout
 
 - `ui/site` contains the browser UI, styles, local assets and storage.
 - `ui/cycle` contains date logic, validation and tests. It has no DOM or framework dependency.
 
-Run `pnpm test` for the date tests, `pnpm check` for type checking, and `pnpm build` to type-check and build static files into `ui/site/dist`.
+Run `pnpm test` for the date tests, `pnpm check` for type checking, and `pnpm build` to type-check and build static files into `ui/site/dist`. Serve that directory at the site root with directory indexes enabled for `/app/`.
 
 ## Data
 
