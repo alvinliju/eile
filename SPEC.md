@@ -1,0 +1,108 @@
+# Eile Specification
+
+Eile is a free, open-source, self-hostable period-tracking server and calendar. This document is the single open specification for its product guarantees, data model, HTTP API, and forecasting rules.
+
+## 1. Product Guarantees
+
+- **Open by default.** Source code, API contracts, database schema, and forecasting math are public. No advertising, analytics SDKs, or product telemetry.
+- **Usable with or without an account.** Opening `/app/` works immediately in the browser (`localStorage`, unencrypted in the browser profile). Signing in opens a separate account-backed journal on the server for cross-device sync.
+- **Minimal required input.** A period only requires a `start` date (`YYYY-MM-DD`). An optional `end` date records duration; an omitted `end` never invents extra bleeding days in storage. For an ongoing period touching today, the UI may display clearly labeled dotted continuation rings (using the user's average recorded duration when available, or a 5-day visual guide) that are never persisted.
+- **Honest semantics.** The core quantity is **days between recorded starts**. A missing log and a long cycle produce the same observation. Calendar-based next-period, plausible fertile window, and plausible ovulation estimates are purely informational, clearly labeled as calendar estimates (**not for contraception or diagnosis**), never saved as recorded periods, and can be hidden in Account settings.
+- **Explicit data control.** Users can export portable JSON, import (with full validation and preview), set automatic retention (`0`, `30`, `90`, or `365` days; default `0` / off), erase their journal, or permanently delete their account.
+
+## 2. Data Model
+
+### Civil Dates & Validation
+
+All dates are civil calendar dates in `YYYY-MM-DD` form.
+
+- Reject unknown fields (`extra="forbid"`), malformed dates, future dates (relative to the account's IANA time zone on the server, or local calendar day in the browser), reversed ranges (`end < start`), duplicate starts, and inclusive overlaps (`a.start <= b.end && b.start <= a.end`).
+- **Retention age** is measured from `coalesce(end, start)` for periods and `day` for observations. A record expires when `(today - last_day) > retention_days`. Writes that would immediately expire under the active retention setting are rejected (`422`).
+
+### PostgreSQL Schema (`backend/schema.sql`)
+
+| Table | Key & Main Columns | Purpose |
+|---|---|---|
+| `journal_accounts` | `id` (UUID PK), `oidc_issuer`, `oidc_subject`, `time_zone`, `journal_revision`, `retention_days`, `enabled_categories` | Account identity (`UNIQUE (oidc_issuer, oidc_subject)`), settings, visible symptom categories, and monotonic revision lock target. |
+| `journal_sessions` | `digest` (SHA-256 PK), `account_id` (FK cascade), `expires_at` | Hashed 7-day `HttpOnly` session tokens (`eile_journal` cookie). |
+| `periods` | `id` (UUID PK), `account_id` (FK cascade), `start_date`, `end_date`, `revision` | Recorded periods (`UNIQUE (account_id, start_date)`, `CHECK (end_date IS NULL OR end_date >= start_date)`). |
+| `observations` | `id` (UUID PK), `account_id` (FK cascade), `day`, `kind`, `value` (optional float), `revision` | Separate daily logs (toggles or measured biometrics like basal body temp `bbt_c`) validated against `backend/catalog.py` (`UNIQUE (account_id, day, kind)`). Never alter period intervals. |
+| `deleted_login_subjects` | `digest` (SHA-256 PK), `expires_at` | 15-minute tombstone blocking in-flight OIDC callbacks from recreating a just-deleted account. |
+| `partner_shares` | `id` (UUID PK), `owner_account_id`, `recipient_account_id`, `invite_digest` (SHA-256), `invite_expires_at`, `state`, `revision` | Read-only partner share lifecycle (`invited`, `active`, `revoked`). Single-use hashed invite tokens expire after 24h. |
+| `partner_share_periods` | `(share_id, period_id)` PK (FK cascades) | Owner-selected period allowlist. Deleting or expiring a period cascades out of partner views automatically. |
+
+### Browser-Only Storage (`frontend/app/storage.js`)
+
+- `orbit.periods.v1` — JSON array of `{ start, end? }` periods (kept for backward compatibility with earlier local installs).
+- `eile.retention.days` — `'0'`, `'30'`, `'90'`, or `'365'`.
+- Writes check the last-read snapshot and reject edits if another tab modified storage.
+
+## 3. Journal Server API (`backend/journal.py`)
+
+All endpoints live under `/api/v1`. Responses set `Cache-Control: no-store`. Mutating requests enforce same-origin `Origin` checks (`403` on mismatch). Auth uses OIDC Authorization Code + PKCE against Keycloak; the browser never receives OIDC tokens.
+
+| Slice | Endpoints | Contract |
+|---|---|---|
+| Auth & Profile | `GET /auth/login?tz=`, `GET /auth/callback`, `POST /auth/logout`, `GET /me`, `PUT /me/categories` | Completes OIDC flow, sets `HttpOnly` session cookie, returns `{ time_zone, today, retention_days, enabled_categories }`, and persists visible symptom categories. |
+| Catalog | `GET /catalog` | Returns server-defined observation categories (`flow`, `symptoms`, `mood`, `energy`, `digestion`, `sex`, `biometrics`, `contraceptives`, `tests`) with optional numeric bounds/units and default enabled IDs. |
+| Periods | `GET /periods`, `POST /periods`, `PATCH /periods/{id}`, `DELETE /periods/{id}` | Newest-first list. Writes lock the account row and check overlaps (`409`). Edits/deletes require `If-Match: "<revision>"` (`428` missing, `412` stale). |
+| Observations | `GET /observations`, `POST /observations`, `PATCH /observations/{id}`, `DELETE /observations/{id}` | Multiple distinct kinds per day allowed (`409` on duplicate `(day, kind)`). Edits/deletes require `If-Match: "<revision>"`. |
+| Cycle Summary | `GET /insights/cycle` | Server-computed `cycle_day`, `last_start`, `recent_gaps_days`, `average_duration_days`, `duration_sample_size`, `rhythm` (last 6 cycles), and `unlocks` milestones. |
+| Export & Import | `GET /journal/export`, `POST /journal/import-preview`, `POST /journal/import` | Exports `{ version: 1, periods, observations? }`. Import accepts v1 objects or legacy period arrays (max 10,000 each), validates all records, previews counts/date span + `revision`, and replaces the journal atomically with `If-Match: "<revision>"`. |
+| Retention | `POST /journal/retention-preview`, `PUT /journal/retention` | Previews affected periods/observations and returns a match token bound to `(journal_revision, days, today)`. Saving requires `If-Match` and deletes expired rows immediately; a background loop sweeps every 60s. |
+| Erasure & Deletion | `DELETE /journal`, `GET /me/deletion-preview`, `DELETE /me` | `DELETE /journal` clears periods and observations while keeping the account. `DELETE /me` requires a preview `If-Match: "delete-account:<revision>"`, deletes the Keycloak user first (`503` if upstream fails, preserving data for retry), writes a 15-minute login tombstone, and cascades account deletion. |
+| Partner Connect | `GET /partner/shares`, `POST /partner/shares`, `POST /partner/invites/accept`, `PUT /partner/shares/{id}/periods`, `GET /partner/shares/{id}/view`, `DELETE /partner/shares/{id}` | Owner creates single-use 24h invite links (`#partner-invite=<token>`) with selected period IDs, updates allowed periods with `If-Match`, or revokes anytime. Recipient accepts with a second account to read strictly date-only periods (never observations, BBT, or predictions) and can leave anytime. |
+
+## 4. Forecasting & Backtest API (`backend/main.py`)
+
+Runs as a separate local-only FastAPI process for development and evaluation. The React calendar does not call these routes and does not display predictions yet.
+
+| Endpoint | Behavior |
+|---|---|
+| `POST /api/v1/forecast` | Accepts `{ as_of, retention_days, periods }`. Validates and filters in memory, then computes a baseline next-start estimate. |
+| `POST /api/v1/backtest` | Accepts the same payload and runs a walk-forward comparison of the median baseline vs. an experimental neural model. |
+
+### Baseline Rules (`backend/engine.py`)
+
+- `cycle_day`: `1 + (as_of - latest_start).days`, or `null` if empty.
+- `typical_length`: median of the latest 6 start-to-start intervals (or all if fewer), rounding half-days up.
+- Requires at least **3 intervals (4 starts)** to produce an estimate.
+
+| Status | Meaning |
+|---|---|
+| `estimated` | ≥ 4 retained starts and candidate date is `>= as_of` and `> latest_end`. Only this status returns a non-null `estimated_start`. |
+| `insufficient_history` | Fewer than 4 retained starts. |
+| `elapsed` | Candidate date is earlier than `as_of` (never silently advance another cycle). |
+| `overlap` | Candidate date falls inside the latest recorded period. |
+| `out_of_range` | Candidate date exceeds year 9999. |
+
+### Experimental Backtest (`backend/experiment.py`)
+
+- Uses at most the newest 25 starts. Starting from 6 known intervals, predicts each next interval, measures absolute error in days, reveals truth, and repeats.
+- The experimental candidate has **21 trainable parameters** (3 recent deviations from rolling median → 4 `tanh` units → linear residual output, scaled by 7 days, clipped to ±2 inputs / ±7-day residuals, 16 deterministic passes at lr `0.02`, refit from scratch at each cutoff).
+- **Synthetic software checks** (18 repeated intervals from `2024-01-01`, 12 holdouts, lower MAE is better):
+
+| Interval pattern (days) | Median MAE | Neural MAE |
+|---|---:|---:|
+| `28` | 0 | 0 |
+| `26, 30` | 2 | 1.75 |
+| `23, 33` | 5 | 1.42 |
+| `28, 27, 29, 56` | 7.75 | 7.75 |
+| `24, 27, 30, 33, 36, 39` | 4.5 | 4.5 |
+
+### Calendar-Method UI Estimates
+
+When enabled in Account settings (on by default, toggleable anytime), the UI computes transparent calendar estimates in memory without persisting them:
+
+- **Next period start:** `latest_start + median(last 6 gaps)` (rounding half-days up, matching `backend/engine.py`), or a clearly labeled 28-day default when no gap exists yet.
+- **Plausible ovulation day:** `estimated_next_start - 14 days` (or `cycle_end - 13 days` / `next_start - 14 days` for completed cycles ≥ 21 days).
+- **Plausible fertile window:** `ovulation - 5 days` through `ovulation + 1 day`.
+
+**ML promotion gate:** Never replace the median baseline with a learned model until validated on separately consented, participant-split chronological histories (reporting MAE, 90th-percentile error, abstention rate, and behavior under missed logs/edits).
+
+## 5. Roadmap (Not Built Yet)
+
+1. **Server test suite** — Automated integration tests for `backend/journal.py` covering auth sessions, overlaps (`409`), stale `If-Match` (`412`/`428`), retention cutoffs, import/export, and account deletion races.
+2. **UI polish** — Unified Day panel (periods + observations on one date, observation markers on the calendar, native date inputs, History filters, dedicated Data screen) and splitting `Dialogs.jsx` by workflow.
+3. **Atypical cycle exclusion** — Optional `exclude_following_interval` flag on periods so an unusual cycle stays visible in history without skewing summaries or forecasts.
+4. **Validated ML models & optional context** — Evaluate held-out cycle models and optional health context / reviewed educational cards.

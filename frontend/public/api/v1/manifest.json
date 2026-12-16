@@ -1,0 +1,1 @@
+{"version":1,"execution":"local-python","forecast":"/api/v1/forecast","backtest":"/api/v1/backtest","automatic_uploads":false}

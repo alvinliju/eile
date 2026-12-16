@@ -3,3 +3,9 @@ dist/
 .DS_Store
 .env*
 !.env.example
+/target/
+
+.venv/
+__pycache__/
+
+.dev-secrets/
