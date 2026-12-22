@@ -1,13 +1,36 @@
 import { useMemo, useState } from 'react'
-import { Check, CheckCircle2, ChevronRight, ClipboardCopy, Lock, Thermometer } from 'lucide-react'
+import {
+  Activity,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCopy,
+  Moon,
+  Plus,
+  Printer,
+  Smile,
+  Thermometer,
+  Waves,
+} from 'lucide-react'
 import SegmentedControl from './ui/SegmentedControl.jsx'
-import { formatObservation } from './catalog.js'
+import { DEFAULT_CATALOG, formatObservation } from './catalog.js'
+import './insights.css'
 import { daysBetween } from './dates.js'
 import {
+  computeCycleInsights,
   computeFineGrainedInsights,
-  computeUnlockProgress,
+  computePatternCards,
   getCycleFertileWindow,
 } from './dayIndex.js'
+
+const categoryIcons = {
+  symptoms: Activity,
+  mood: Smile,
+  energy: Moon,
+  digestion: Waves,
+}
+
+const duration = days => (days === 1 ? '1 day' : `${days} days`)
 
 function addDays(isoDay, offset) {
   const d = new Date(isoDay + 'T00:00:00Z')
@@ -42,6 +65,158 @@ function buildAllCycles(periods = [], today) {
       isCurrent: idx === 0,
     }
   })
+}
+
+function StatusPill({ status, labels }) {
+  if (!status) return <span className="status-badge neutral">Needs more logs</span>
+  if (status === 'typical' || status === 'regular') {
+    return (
+      <span className="status-badge ok">
+        <Check size={12} /> {labels[status]}
+      </span>
+    )
+  }
+  return <span className="status-badge warn">{labels[status]}</span>
+}
+
+function PatternCardRail({ cards, showEstimates }) {
+  const [idx, setIdx] = useState(0)
+  if (!cards.length) return null
+
+  const activeIdx = Math.min(idx, cards.length - 1)
+  const card = cards[activeIdx]
+  const Icon = categoryIcons[card.categoryId] ?? Activity
+
+  const headerCells = card.rows[0]?.cells ?? []
+  const isOvulationAnchored = card.anchorLabel === 'Est. ovulation'
+
+  return (
+    <section className="card pattern-rail" aria-label="My symptom and mood patterns">
+      <div className="pattern-rail-head">
+        <div>
+          <h2>My symptom &amp; mood patterns</h2>
+          <small>Based only on your local logs across recent cycles</small>
+        </div>
+        {cards.length > 1 && (
+          <div className="pattern-pager" role="group" aria-label="Browse symptom and mood patterns">
+            <button
+              type="button"
+              className="pager-btn"
+              aria-label="Previous pattern"
+              disabled={activeIdx === 0}
+              onClick={() => setIdx(Math.max(0, activeIdx - 1))}
+            >
+              <ChevronLeft size={16} />
+            </button>
+            <span className="pager-count" aria-live="polite">
+              {activeIdx + 1} of {cards.length}
+            </span>
+            <button
+              type="button"
+              className="pager-btn"
+              aria-label="Next pattern"
+              disabled={activeIdx >= cards.length - 1}
+              onClick={() => setIdx(Math.min(cards.length - 1, activeIdx + 1))}
+            >
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        )}
+      </div>
+
+      <article className="pattern-card">
+        <div className="pattern-card-top">
+          <span className={'symbol ' + card.categoryId} aria-hidden="true">
+            <Icon size={20} />
+          </span>
+          <div>
+            <h3>{card.label}</h3>
+            <small>
+              {card.count}× logged · Aligned to {card.anchorLabel}
+            </small>
+          </div>
+        </div>
+
+        <p className="pattern-summary">{card.summary}</p>
+
+        <div className="pattern-grid" role="table" aria-label={`${card.label} across recent cycles`}>
+          <div className="pattern-grid-header" role="row">
+            <span className="pattern-row-label" role="columnheader">Cycle</span>
+            <div className="pattern-cells">
+              {headerCells.map((cell, i) => (
+                <span key={i} className="pattern-col-label" role="columnheader">
+                  {isOvulationAnchored
+                    ? i === 4
+                      ? 'Ov'
+                      : i < 4
+                        ? `${i - 4}`
+                        : `+${i - 4}`
+                    : `D${cell.cycleDay}`}
+                </span>
+              ))}
+            </div>
+          </div>
+
+          {card.rows.map(row => (
+            <div key={row.start} className="pattern-grid-row" role="row">
+              <div className="pattern-row-label" role="rowheader">
+                <strong>{row.label}</strong>
+                <small>{row.subtitle}</small>
+              </div>
+              <div className="pattern-cells">
+                {row.cells.map(cell => {
+                  const statusParts = [`Cycle day ${cell.cycleDay}`, formatShort(cell.day)]
+                  if (cell.hasMatch) statusParts.push(`${card.label} logged`)
+                  else if (cell.hasOtherLog) statusParts.push('Other entry logged')
+                  else if (cell.isUnlogged) statusParts.push('Not logged')
+                  if (cell.isPeriod) statusParts.push('Period')
+                  if (showEstimates && cell.isOvulation) statusParts.push('Est. ovulation')
+                  else if (showEstimates && cell.isFertile) statusParts.push('Est. fertile window')
+
+                  let cls = 'pattern-cell'
+                  if (!cell.inBounds) cls += ' out-of-bounds'
+                  else if (cell.hasMatch) cls += ' match'
+                  else if (cell.hasOtherLog) cls += ' other-log'
+                  else cls += ' unlogged'
+
+                  if (cell.isPeriod) cls += ' period'
+                  if (showEstimates && cell.isOvulation) cls += ' ovulation'
+                  else if (showEstimates && cell.isFertile) cls += ' fertile'
+
+                  return (
+                    <span
+                      key={cell.day}
+                      role="cell"
+                      className={cls}
+                      title={statusParts.join(' · ')}
+                      aria-label={statusParts.join(', ')}
+                    >
+                      <i aria-hidden="true" />
+                    </span>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="pattern-legend">
+          <span><i className="legend-dot period" /> Period</span>
+          <span><i className="legend-dot match" /> {card.label}</span>
+          <span><i className="legend-dot other" /> Other log</span>
+          <span><i className="legend-dot unlogged" /> Not logged</span>
+          {showEstimates && (
+            <span><i className="legend-dot fertile" /> Est. fertile / ovulation</span>
+          )}
+        </div>
+        {showEstimates && (
+          <small className="pattern-disclaimer">
+            Calendar estimates are not for contraception.
+          </small>
+        )}
+      </article>
+    </section>
+  )
 }
 
 function DetailedCycleTrendChart({ cycles, medianCycle }) {
@@ -106,14 +281,14 @@ function DetailedCycleTrendChart({ cycles, medianCycle }) {
 
         <path d={pathD} className="trend-line" fill="none" />
 
-        {coords.map(c => (
+        {coords.map((c, i) => (
           <g key={c.start}>
             <circle cx={c.x} cy={c.y} r="4.5" className={c.outside ? 'trend-dot warn' : 'trend-dot'} />
             <text x={c.x} y={c.y - 9} textAnchor="middle" className={c.outside ? 'trend-val warn' : 'trend-val'}>
               {c.days}d
             </text>
             <text x={c.x} y={height - 4} textAnchor="middle" className="trend-date">
-              {formatShort(c.start)}
+              {(coords.length <= 8 || i % 2 === 0) && formatShort(c.start)}
             </text>
           </g>
         ))}
@@ -188,7 +363,7 @@ function PeriodDurationChart({ cycles }) {
                 {b.durationDays}d
               </text>
               <text x={cx} y={height - 4} textAnchor="middle" className="trend-date">
-                {formatShort(b.start)}
+                {(bars.length <= 8 || i % 2 === 0) && formatShort(b.start)}
               </text>
             </g>
           )
@@ -245,15 +420,130 @@ function BbtChart({ series, avgBbt }) {
         <text x={4} y={height - padY + 3} className="trend-axis-label">{minVal.toFixed(1)}°</text>
 
         <path d={pathD} className="bbt-line" fill="none" />
-        {coords.map(c => (
+        {coords.map((c, i) => (
           <g key={c.day}>
             <circle cx={c.x} cy={c.y} r="4.5" className="bbt-dot" />
             <text x={c.x} y={height - 4} textAnchor="middle" className="trend-date">
-              {formatShort(c.day)}
+              {(coords.length <= 8 || i % 2 === 0) && formatShort(c.day)}
             </text>
           </g>
         ))}
       </svg>
+    </div>
+  )
+}
+
+const MATRIX_MAX_DAYS = 42
+
+function matrixToneForCategory(categoryId) {
+  if (categoryId === 'mood' || categoryId === 'energy') return 'warm'
+  if (categoryId === 'flow') return 'rose'
+  if (categoryId === 'symptoms' || categoryId === 'digestion') return 'indigo'
+  return 'teal'
+}
+
+function CycleDayMatrix({ row, observations, kindToCategory, fertile, showEstimates }) {
+  const totalDays = Math.min(row.cycleLengthDays, MATRIX_MAX_DAYS)
+  const overflow = row.cycleLengthDays - totalDays
+
+  const { obsRows } = useMemo(() => {
+    const byKind = new Map()
+    for (const obs of observations) {
+      if (obs.day < row.start || obs.day > row.cycleEnd) continue
+      const idx = daysBetween(row.start, obs.day)
+      if (idx < 0 || idx >= totalDays) continue
+      let entry = byKind.get(obs.kind)
+      if (!entry) {
+        const categoryId = kindToCategory.get(obs.kind) ?? 'symptoms'
+        entry = {
+          kind: obs.kind,
+          label: formatObservation({ kind: obs.kind }),
+          tone: matrixToneForCategory(categoryId),
+          days: new Set(),
+        }
+        byKind.set(obs.kind, entry)
+      }
+      entry.days.add(idx)
+    }
+    const list = Array.from(byKind.values()).sort(
+      (a, b) => b.days.size - a.days.size || a.label.localeCompare(b.label),
+    )
+    return { obsRows: list }
+  }, [row.start, row.cycleEnd, totalDays, observations, kindToCategory])
+
+  const dayNumbers = useMemo(
+    () =>
+      Array.from({ length: totalDays }, (_, i) => {
+        const d = i + 1
+        return d === 1 || d % 5 === 0 ? String(d) : ''
+      }),
+    [totalDays],
+  )
+
+  const gridStyle = { '--matrix-cols': totalDays }
+
+  return (
+    <div className="cycle-matrix">
+      <div className="cycle-matrix-scroll">
+        <div className="cycle-matrix-inner">
+          <div className="matrix-row matrix-header-row">
+            <span className="matrix-label matrix-axis-title">Cycle day</span>
+            <div className="matrix-cells" style={gridStyle}>
+              {dayNumbers.map((num, i) => (
+                <span key={i} className="matrix-day-num" aria-hidden="true">
+                  {num}
+                </span>
+              ))}
+            </div>
+            {overflow > 0 && <span className="dot-overflow">+{overflow}d</span>}
+          </div>
+
+          <div className="matrix-row matrix-bar-row" aria-hidden="true">
+            <span className="matrix-label" />
+            <div className="matrix-cells matrix-bar-cells" style={gridStyle}>
+              {Array.from({ length: totalDays }, (_, i) => {
+                let cls = 'matrix-bar-seg'
+                if (i < row.durationDays) cls += ' bleed'
+                else if (showEstimates && fertile && i === fertile.ovulationIdx) cls += ' ovulation'
+                else if (
+                  showEstimates &&
+                  fertile &&
+                  i >= fertile.fertileStartIdx &&
+                  i <= fertile.fertileEndIdx
+                ) {
+                  cls += ' fertile'
+                }
+                return <i key={i} className={cls} />
+              })}
+            </div>
+          </div>
+
+          {obsRows.length > 0 ? (
+            obsRows.map(item => (
+              <div key={item.kind} className="matrix-row matrix-obs-row">
+                <span className="matrix-label" title={item.label}>
+                  {item.label}
+                </span>
+                <div className="matrix-cells" style={gridStyle}>
+                  {Array.from({ length: totalDays }, (_, i) => {
+                    const hit = item.days.has(i)
+                    return (
+                      <span
+                        key={i}
+                        className={hit ? `matrix-dot hit ${item.tone}` : 'matrix-dot'}
+                        title={hit ? `${item.label} · Day ${i + 1}` : undefined}
+                        aria-label={hit ? `${item.label} on cycle day ${i + 1}` : undefined}
+                      />
+                    )
+                  })}
+                </div>
+              </div>
+            ))
+          ) : (
+            <p className="matrix-empty">No daily logs recorded in this cycle.</p>
+          )}
+        </div>
+      </div>
     </div>
   )
 }
@@ -263,30 +553,38 @@ export default function HistoryView({
   showEstimates = true,
   onSelectDay,
   onOpenCycleHistory,
+  onLogPeriod,
 }) {
   const [historyScope, setHistoryScope] = useState('recent')
+  const [showMatrix, setShowMatrix] = useState(false)
   const [copied, setCopied] = useState(false)
-  const { periods, observations = [], summary, date } = history
+  const [includeSymptoms, setIncludeSymptoms] = useState(true)
+  const [includeMoods, setIncludeMoods] = useState(false)
+  const [includeNotes, setIncludeNotes] = useState(false)
+
+  const { periods, observations = [], date, catalog = DEFAULT_CATALOG, notes } = history
+
+  const kindToCategory = useMemo(() => {
+    const map = new Map()
+    for (const cat of DEFAULT_CATALOG) {
+      for (const item of cat.items) map.set(item.kind, cat.id)
+    }
+    for (const cat of catalog) {
+      for (const item of cat.items) map.set(item.kind, cat.id)
+    }
+    return map
+  }, [catalog])
 
   const allCycles = useMemo(() => buildAllCycles(periods, date), [periods, date])
+  const cycleInsights = useMemo(() => computeCycleInsights(periods, date), [periods, date])
   const fine = useMemo(
     () => computeFineGrainedInsights(periods, observations, date),
     [periods, observations, date],
   )
-
-  const unlocks = useMemo(() => {
-    if (summary.unlocks) {
-      return {
-        startsCount: summary.unlocks.starts_count,
-        startsTarget: summary.unlocks.starts_target,
-        rhythmUnlocked: summary.unlocks.starts_count >= summary.unlocks.starts_target,
-        completedCount: summary.unlocks.completed_count,
-        completedTarget: summary.unlocks.completed_target,
-        durationUnlocked: summary.unlocks.completed_count >= summary.unlocks.completed_target,
-      }
-    }
-    return computeUnlockProgress(periods)
-  }, [summary.unlocks, periods])
+  const patternCards = useMemo(
+    () => computePatternCards(periods, observations, date, showEstimates, catalog),
+    [periods, observations, date, showEstimates, catalog],
+  )
 
   const visibleCycles = historyScope === 'recent' ? allCycles.slice(0, 6) : allCycles
 
@@ -304,190 +602,323 @@ export default function HistoryView({
     [fine.topSymptoms],
   )
 
+  const physicalItems = useMemo(
+    () => (catalog.find(c => c.id === 'symptoms') ?? DEFAULT_CATALOG.find(c => c.id === 'symptoms')).items,
+    [catalog],
+  )
+  const moodItems = useMemo(
+    () => (catalog.find(c => c.id === 'mood') ?? DEFAULT_CATALOG.find(c => c.id === 'mood')).items,
+    [catalog],
+  )
+
+  const report = useMemo(() => {
+    const activeItems = [
+      ...(includeSymptoms ? physicalItems : []),
+      ...(includeMoods ? moodItems : []),
+    ]
+    const activeKindSet = new Set(activeItems.map(i => i.kind))
+    const selectedObs = activeItems.length
+      ? observations.filter(o => activeKindSet.has(o.kind))
+      : []
+    const allLoggedDays = new Set(observations.map(o => o.day))
+    const selectedDays = new Set(selectedObs.map(o => o.day))
+    const recent6 = allCycles.slice(0, 6)
+
+    const rows = recent6.map(cycle => {
+      const entries = selectedObs.filter(o => o.day >= cycle.start && o.day <= cycle.cycleEnd)
+      const counts = activeItems
+        .map(item => {
+          const n = entries.filter(o => o.kind === item.kind).length
+          return n ? `${item.label} (${n})` : null
+        })
+        .filter(Boolean)
+
+      const stripLen = Math.min(cycle.cycleLengthDays, 35)
+      let loggedCount = 0
+      const strip = Array.from({ length: stripLen }, (_, i) => {
+        const d = addDays(cycle.start, i)
+        const isPeriod = i < cycle.durationDays
+        const hasSelected = selectedDays.has(d)
+        const hasAny = allLoggedDays.has(d)
+        if (hasAny) loggedCount += 1
+        return {
+          day: d,
+          kind: hasSelected ? 'selected' : isPeriod ? 'period' : hasAny ? 'other' : 'unlogged',
+        }
+      })
+
+      return {
+        start: cycle.start,
+        cycleLabel: cycle.isCurrent ? 'In progress' : `${cycle.cycleLengthDays} d`,
+        periodLabel: cycle.end ? `${cycle.durationDays} d` : 'End unknown',
+        countsText: counts.join(', ') || 'No entries logged',
+        strip,
+        overflow: cycle.cycleLengthDays - stripLen,
+        loggedCount,
+      }
+    })
+
+    const noteEntries = includeNotes && notes && typeof notes === 'object'
+      ? Object.entries(notes)
+          .filter(([, text]) => typeof text === 'string' && text.trim().length > 0)
+          .filter(([day]) => {
+            if (!recent6.length) return true
+            const earliest = recent6[recent6.length - 1].start
+            return day >= earliest && day <= date
+          })
+          .sort((a, b) => b[0].localeCompare(a[0]))
+      : []
+
+    const showDetailsCol = includeSymptoms || includeMoods
+    const title = [
+      'Start',
+      'Cycle',
+      'Period',
+      ...(showDetailsCol ? ['Logged entries'] : []),
+    ]
+    const summary = computeFineGrainedInsights(periods, selectedObs, date)
+      .appointmentSummaryText
+      .split('\n')
+      .filter(line => showDetailsCol || !/symptoms/i.test(line))
+      .join('\n')
+
+    const note = showDetailsCol
+      ? 'Counts show days logged. Hollow dots and missing entries represent unlogged gaps, not symptom-free days.'
+      : ''
+
+    const textLines = [summary]
+    if (rows.length) {
+      textLines.push(title.join(' | '))
+      for (const r of rows) {
+        const cols = [r.start, r.cycleLabel, r.periodLabel, ...(showDetailsCol ? [r.countsText] : [])]
+        textLines.push(cols.join(' | '))
+      }
+      if (note) textLines.push(note)
+    }
+    if (includeNotes) {
+      textLines.push('')
+      textLines.push('Personal notes:')
+      if (noteEntries.length) {
+        for (const [d, t] of noteEntries) textLines.push(`${d}: ${t.trim()}`)
+      } else {
+        textLines.push('None recorded in this period.')
+      }
+    }
+
+    return {
+      summary,
+      title,
+      rows,
+      note,
+      noteEntries,
+      showDetailsCol,
+      text: textLines.join('\n'),
+    }
+  }, [
+    periods,
+    observations,
+    notes,
+    date,
+    includeSymptoms,
+    includeMoods,
+    includeNotes,
+    allCycles,
+    physicalItems,
+    moodItems,
+  ])
+
   async function handleCopySummary() {
     try {
-      await navigator.clipboard.writeText(fine.appointmentSummaryText)
+      await navigator.clipboard.writeText(report.text)
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      // Clipboard unavailable
+      setCopied('unavailable')
     }
   }
 
+  const hasEstimates =
+    showEstimates &&
+    visibleCycles.some(row => !row.isCurrent && getCycleFertileWindow(row.start, row.cycleLengthDays))
+
   return (
-    <div className="view-stack">
-      <div className="insights-toolbar">
-        <div className="milestone-row">
-          <span className={unlocks.rhythmUnlocked ? 'milestone unlocked' : 'milestone'}>
-            {unlocks.rhythmUnlocked ? <CheckCircle2 size={13} /> : <Lock size={12} />}
-            Starts {Math.min(unlocks.startsCount, unlocks.startsTarget)}/{unlocks.startsTarget}
-          </span>
-          <span className={unlocks.durationUnlocked ? 'milestone unlocked' : 'milestone'}>
-            {unlocks.durationUnlocked ? <CheckCircle2 size={13} /> : <Lock size={12} />}
-            End dates {Math.min(unlocks.completedCount, unlocks.completedTarget)}/{unlocks.completedTarget}
-          </span>
-        </div>
-
-        <button type="button" className="btn-outline" onClick={handleCopySummary}>
-          {copied ? <Check size={14} /> : <ClipboardCopy size={14} />}
-          <span>{copied ? 'Copied summary' : 'Copy appointment summary'}</span>
-        </button>
-      </div>
-
-      {/* 4 fine-grained KPI cards */}
-      <section className="kpi-grid four" aria-label="Detailed cycle summary">
-        <article className="kpi-card">
-          <span className="kpi-label">Median cycle</span>
-          <strong className="kpi-value">
-            {fine.medianCycle != null ? `${fine.medianCycle} days` : '—'}
-          </strong>
-          <small>
-            {fine.gapsCount
-              ? `Range ${fine.minCycle}–${fine.maxCycle}d (${fine.gapsCount} ${fine.gapsCount === 1 ? 'cycle' : 'cycles'})`
-              : 'Log 2 starts to compute'}
-          </small>
-        </article>
-
-        <article className="kpi-card">
-          <span className="kpi-label">Average period</span>
-          <strong className="kpi-value">
-            {fine.avgDuration != null ? `${fine.avgDuration} days` : '—'}
-          </strong>
-          <small>
-            {fine.durationSampleSize
-              ? `Across ${fine.durationSampleSize} ${fine.durationSampleSize === 1 ? 'period' : 'periods'}`
-              : 'Add end dates to track'}
-          </small>
-        </article>
-
-        <article className="kpi-card">
-          <span className="kpi-label">Variation</span>
-          <strong className="kpi-value">
-            {fine.spread != null ? `${fine.spread}d spread` : '—'}
-          </strong>
-          <small>
-            {fine.spread != null
-              ? fine.spread <= 7
-                ? 'Regular (≤7d variation)'
-                : 'Variable (>7d variation)'
-              : 'Needs 3 starts'}
-          </small>
-        </article>
-
-        <article className="kpi-card">
-          <span className="kpi-label">Logged data</span>
-          <strong className="kpi-value">{periods.length} · {observations.length}</strong>
-          <small>
-            {periods.length} {periods.length === 1 ? 'period' : 'periods'} · {observations.length} symptoms
-          </small>
-        </article>
-      </section>
-
-      {/* Row 1 Graphs: Cycle Length Trend + Period Duration Bars */}
-      <div className="overview-grid">
-        <section className="card" aria-label="Cycle length trend">
-          <div className="card-head">
-            <div>
-              <h2>Cycle length trend</h2>
-              <small>Up to 12 cycles · dashed line is median, band is 21–35d</small>
-            </div>
-          </div>
-          <DetailedCycleTrendChart cycles={allCycles} medianCycle={fine.medianCycle} />
-        </section>
-
-        <section className="card" aria-label="Period duration graph">
-          <div className="card-head">
-            <div>
-              <h2>Period duration</h2>
-              <small>Recorded bleeding days per cycle · shaded band is 2–7d</small>
-            </div>
-          </div>
-          <PeriodDurationChart cycles={allCycles} />
-        </section>
-      </div>
-
-      {/* Row 2 Graphs: Symptom Patterns + Basal Temperature Curve */}
-      <div className="overview-grid">
-        <section className="card" aria-label="Symptom patterns">
-          <div className="card-head">
-            <div>
-              <h2>Symptom patterns</h2>
-              <small>Most frequent observations & typical cycle day</small>
-            </div>
-          </div>
-
-          {fine.topSymptoms.length > 0 ? (
-            <div className="pattern-list">
-              {fine.topSymptoms.map(item => {
-                const pct = Math.max(12, Math.round((item.count / maxSymptomCount) * 100))
-                return (
-                  <div key={item.kind} className="pattern-row">
-                    <div className="pattern-top">
-                      <strong>{formatObservation({ kind: item.kind })}</strong>
-                      <span className="pattern-meta">
-                        {item.count}×{item.typicalDay ? ` · ${item.typicalDay}` : ''}
-                      </span>
-                    </div>
-                    <div className="pattern-bar-track">
-                      <span className="pattern-bar-fill" style={{ width: pct + '%' }} />
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          ) : (
-            <p className="empty-note">Log symptoms or complete daily check-ins to surface patterns by cycle day.</p>
-          )}
-        </section>
-
-        <section className="card" aria-label="Basal body temperature">
-          <div className="card-head">
-            <div className="storage-title">
-              <Thermometer size={17} />
-              <div>
-                <h2>Basal temperature</h2>
-                <small>
-                  {fine.avgBbt != null
-                    ? `Latest ${fine.recentBbt.length} readings · mean ${fine.avgBbt} °C`
-                    : 'Resting waking temperature (°C)'}
-                </small>
+    <div className="view-stack insights">
+      {periods.length > 0 && (
+        <div className="insights-top-grid">
+          <section className="card" aria-label="My cycles status">
+            <h2>My cycles</h2>
+            <div className="metric-rows">
+              <div className="metric-row">
+                <div>
+                  <span className="metric-label">Previous cycle length</span>
+                  <strong className="metric-val">
+                    {cycleInsights.previousCycleLength
+                      ? duration(cycleInsights.previousCycleLength.days)
+                      : '—'}
+                  </strong>
+                </div>
+                <StatusPill
+                  status={cycleInsights.previousCycleLength?.status}
+                  labels={{ typical: 'Typical', outside: 'Outside typical range' }}
+                />
+              </div>
+              <div className="metric-row">
+                <div>
+                  <span className="metric-label">Previous period length</span>
+                  <strong className="metric-val">
+                    {cycleInsights.previousPeriodLength
+                      ? duration(cycleInsights.previousPeriodLength.days)
+                      : '—'}
+                  </strong>
+                </div>
+                <StatusPill
+                  status={cycleInsights.previousPeriodLength?.status}
+                  labels={{ typical: 'Typical', outside: 'Outside typical range' }}
+                />
+              </div>
+              <div className="metric-row">
+                <div>
+                  <span className="metric-label">Cycle length variation</span>
+                  <strong className="metric-val">
+                    {cycleInsights.variation
+                      ? cycleInsights.variation.spread === 0
+                        ? 'No variation'
+                        : duration(cycleInsights.variation.spread)
+                      : '—'}
+                  </strong>
+                </div>
+                <StatusPill
+                  status={cycleInsights.variation?.status}
+                  labels={{ regular: 'Regular', variable: 'Variable' }}
+                />
               </div>
             </div>
-          </div>
-          <BbtChart series={fine.recentBbt} avgBbt={fine.avgBbt} />
-        </section>
-      </div>
+            <p className="metric-footnote">
+              Reference ranges (21–35d cycle, 2–7d period) are general guides, not a diagnosis.
+            </p>
+          </section>
 
-      {/* Full Cycle History with dot strips */}
-      <section className="card" aria-label="Cycle history">
-        <div className="card-head">
-          <div>
-            <h2>Cycle history</h2>
-            <small>Click any cycle for full details and logged symptoms</small>
-          </div>
-          <div className="history-modal-bar">
-            <div className="history-modal-legend">
-              <i className="cycle-dot bleed" /> Period
-              {showEstimates && (
-                <>
-                  <i className="cycle-dot fertile" /> Fertile (est.)
-                  <i className="cycle-dot ovulation" /> Ovulation (est.)
-                </>
+          <section className="card insight-stats" aria-label="Cycle summary">
+            <div>
+              <small>Last period start</small>
+              <strong>{formatShort(periods[0].start)}</strong>
+            </div>
+            <div>
+              <small>Median cycle</small>
+              {fine.gapsCount ? <strong>{fine.medianCycle} days</strong> : <p>Log a second start</p>}
+            </div>
+            <div>
+              <small>Average period</small>
+              {fine.durationSampleSize ? (
+                <strong>{fine.avgDuration} {fine.avgDuration === 1 ? 'day' : 'days'}</strong>
+              ) : (
+                <p>Add an end date</p>
               )}
             </div>
-            <SegmentedControl
-              label="Cycle history range"
-              value={historyScope}
-              onChange={setHistoryScope}
-              options={[
-                { value: 'recent', label: 'Last 6 cycles' },
-                { value: 'all', label: 'All', count: allCycles.length },
-              ]}
-            />
-          </div>
+            {fine.spread !== null && (
+              <div>
+                <small>Cycle range</small>
+                <strong>{fine.minCycle}–{fine.maxCycle} days</strong>
+              </div>
+            )}
+          </section>
         </div>
+      )}
 
-        {groupedByYear.length > 0 ? (
+      <PatternCardRail cards={patternCards} showEstimates={showEstimates} />
+
+      <div className="insight-charts">
+        {fine.gapsCount >= 2 && (
+          <section className="card" aria-label="Cycle length trend">
+            <h2>Cycle length</h2>
+            <small>Last {fine.gapsCount} cycles · Dashed line shows the median</small>
+            <DetailedCycleTrendChart cycles={allCycles} medianCycle={fine.medianCycle} />
+          </section>
+        )}
+
+        {fine.durationSampleSize >= 2 && (
+          <section className="card" aria-label="Period duration graph">
+            <h2>Period length</h2>
+            <small>Last {fine.durationSampleSize} periods with end dates</small>
+            <PeriodDurationChart cycles={allCycles} />
+          </section>
+        )}
+
+        {fine.topSymptoms.length > 0 && (
+          <section className="card" aria-label="Symptom patterns">
+            <h2>Most logged</h2>
+            <div className="pattern-list">
+              {fine.topSymptoms.map(item => (
+                <div key={item.kind} className="pattern-row">
+                  <div className="pattern-top">
+                    <strong>{formatObservation({ kind: item.kind })}</strong>
+                    <span className="pattern-meta">
+                      {item.count}×{item.typicalDay && ' · ' + item.typicalDay}
+                    </span>
+                  </div>
+                  <div className="pattern-bar-track">
+                    <span
+                      className="pattern-bar-fill"
+                      style={{ width: (100 * item.count) / maxSymptomCount + '%' }}
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {fine.recentBbt.length > 0 && (
+          <section className="card" aria-label="Basal body temperature">
+            <h2><Thermometer size={17} /> Basal temperature</h2>
+            {fine.recentBbt.length > 1 && (
+              <small>Last {fine.recentBbt.length} readings · Average {fine.avgBbt} °C</small>
+            )}
+            <BbtChart series={fine.recentBbt} avgBbt={fine.avgBbt} />
+          </section>
+        )}
+      </div>
+
+      {periods.length > 0 && (
+        <section className="card" aria-label="Cycle history">
+          <div className="card-head">
+            <h2>Cycle history</h2>
+            <div className="history-head-controls">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={showMatrix}
+                className={'matrix-switch' + (showMatrix ? ' on' : '')}
+                onClick={() => setShowMatrix(v => !v)}
+              >
+                <span className="matrix-switch-label">Show data</span>
+                <span className="matrix-switch-track" aria-hidden="true">
+                  <span className="matrix-switch-thumb" />
+                </span>
+              </button>
+              {allCycles.length > 6 && (
+                <SegmentedControl
+                  label="Cycle history range"
+                  value={historyScope}
+                  onChange={setHistoryScope}
+                  options={[
+                    { value: 'recent', label: 'Last 6 cycles' },
+                    { value: 'all', label: 'All', count: allCycles.length },
+                  ]}
+                />
+              )}
+            </div>
+          </div>
+          <div className="history-modal-legend">
+            <span><i className="cycle-dot bleed" /> Period</span>
+            {hasEstimates && (
+              <>
+                <span><i className="cycle-dot fertile" /> Est. fertile window</span>
+                <span><i className="cycle-dot ovulation" /> Est. ovulation</span>
+              </>
+            )}
+          </div>
+          {hasEstimates && <small>Calendar estimates are not for contraception.</small>}
           <div className="history-modal-stack">
             {groupedByYear.map(([year, rows]) => (
               <div key={year} className="year-group">
@@ -500,21 +931,55 @@ export default function HistoryView({
                       showEstimates && !row.isCurrent
                         ? getCycleFertileWindow(row.start, row.cycleLengthDays)
                         : null
+                    const openRow = () =>
+                      onOpenCycleHistory ? onOpenCycleHistory(row.start) : onSelectDay(row.start)
+
+                    if (showMatrix) {
+                      return (
+                        <div key={row.start} className="dot-history-row matrix-open">
+                          <button
+                            type="button"
+                            className="dot-history-top matrix-row-head"
+                            onClick={openRow}
+                          >
+                            <div>
+                              <strong>
+                                {row.isCurrent
+                                  ? `Current cycle: ${duration(row.cycleLengthDays)}`
+                                  : duration(row.cycleLengthDays)}
+                              </strong>
+                              <small>
+                                {row.isCurrent
+                                  ? `Started ${formatShort(row.start)}`
+                                  : `${formatShort(row.start)} – ${formatShort(row.cycleEnd)}`}
+                              </small>
+                            </div>
+                            <ChevronRight size={16} className="row-chevron" />
+                          </button>
+                          <CycleDayMatrix
+                            row={row}
+                            observations={observations}
+                            kindToCategory={kindToCategory}
+                            fertile={fertile}
+                            showEstimates={showEstimates}
+                          />
+                        </div>
+                      )
+                    }
+
                     return (
                       <button
                         key={row.start}
                         type="button"
                         className="dot-history-row"
-                        onClick={() =>
-                          onOpenCycleHistory ? onOpenCycleHistory(row.start) : onSelectDay(row.start)
-                        }
+                        onClick={openRow}
                       >
                         <div className="dot-history-top">
                           <div>
                             <strong>
                               {row.isCurrent
-                                ? `Current cycle: ${row.cycleLengthDays} ${row.cycleLengthDays === 1 ? 'day' : 'days'}`
-                                : `${row.cycleLengthDays} days`}
+                                ? `Current cycle: ${duration(row.cycleLengthDays)}`
+                                : duration(row.cycleLengthDays)}
                             </strong>
                             <small>
                               {row.isCurrent
@@ -542,10 +1007,130 @@ export default function HistoryView({
               </div>
             ))}
           </div>
-        ) : (
-          <p className="empty-note">No cycles logged yet. Use Log period to add your first cycle.</p>
+          {onLogPeriod && (
+            <button type="button" className="btn-outline log-prev-btn" onClick={onLogPeriod}>
+              <Plus size={15} /> Log previous cycle
+            </button>
+          )}
+        </section>
+      )}
+
+      <details className="card appointment">
+        <summary>Appointment summary</summary>
+        <div className="report-options">
+          <label className="report-option">
+            <input
+              type="checkbox"
+              checked={includeSymptoms}
+              onChange={e => {
+                setIncludeSymptoms(e.target.checked)
+                setCopied(false)
+              }}
+            />
+            Include physical symptoms
+          </label>
+          <label className="report-option">
+            <input
+              type="checkbox"
+              checked={includeMoods}
+              onChange={e => {
+                setIncludeMoods(e.target.checked)
+                setCopied(false)
+              }}
+            />
+            Include moods
+          </label>
+          <label className="report-option">
+            <input
+              type="checkbox"
+              checked={includeNotes}
+              onChange={e => {
+                setIncludeNotes(e.target.checked)
+                setCopied(false)
+              }}
+            />
+            Include personal notes
+          </label>
+        </div>
+
+        <div className="report-preview">
+          <p>{report.summary}</p>
+          {report.rows.length > 0 && (
+            <>
+              <h3>Cross-cycle timeline</h3>
+              {report.showDetailsCol && (
+                <div className="report-timeline-legend">
+                  <span><i className="tl-dot period" /> Period</span>
+                  <span><i className="tl-dot selected" /> Selected symptom/mood</span>
+                  <span><i className="tl-dot other" /> Other log</span>
+                  <span><i className="tl-dot unlogged" /> Unlogged gap</span>
+                </div>
+              )}
+              <table>
+                <thead>
+                  <tr>
+                    <th>Start</th>
+                    <th>Cycle</th>
+                    <th>Period</th>
+                    {report.showDetailsCol && <th>Timeline &amp; logged entries</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.rows.map(row => (
+                    <tr key={row.start}>
+                      <td>{row.start}</td>
+                      <td>{row.cycleLabel}</td>
+                      <td>{row.periodLabel}</td>
+                      {report.showDetailsCol && (
+                        <td>
+                          <div className="report-strip" aria-hidden="true">
+                            {row.strip.map(cell => (
+                              <i key={cell.day} className={'tl-dot ' + cell.kind} />
+                            ))}
+                            {row.overflow > 0 && <span className="dot-overflow">+{row.overflow}d</span>}
+                          </div>
+                          <div className="report-counts">{row.countsText}</div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              {report.note && <small>{report.note}</small>}
+            </>
+          )}
+
+          {includeNotes && (
+            <div className="report-notes">
+              <h3>Personal notes</h3>
+              {report.noteEntries.length > 0 ? (
+                <ul>
+                  {report.noteEntries.map(([day, text]) => (
+                    <li key={day}>
+                      <strong>{day}</strong> — {text.trim()}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <small>No personal notes recorded in these cycles.</small>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="card-row">
+          <button type="button" className="primary" onClick={() => window.print()}>
+            <Printer size={16} /> Print / Save PDF
+          </button>
+          <button type="button" className="btn-outline" onClick={handleCopySummary}>
+            {copied === true ? <Check size={14} /> : <ClipboardCopy size={14} />}
+            <span>{copied === true ? 'Copied summary' : 'Copy appointment summary'}</span>
+          </button>
+        </div>
+        {copied === 'unavailable' && (
+          <p role="alert">Select and copy the text above. Clipboard access is unavailable.</p>
         )}
-      </section>
+      </details>
     </div>
   )
 }

@@ -189,7 +189,7 @@ export function periodsToDaySet(periods = []) {
 
 /**
  * Pure visual guide showing dotted continuation days for:
- * 1) Any logged period shorter than expectedLength (e.g. tapping Dec 2 lights up Dec 3-6),
+ * 1) A start without an end shorter than expectedLength (e.g. tapping Dec 2 lights up Dec 3-6),
  *    stopping before any later logged period.
  * 2) Optionally, the next calendar-estimated period window when showNextPeriod is true.
  * Never persisted as recorded period days.
@@ -211,6 +211,7 @@ export function computeProjectedContinuationDays(
   const targets = onlyRecent ? periods.slice(0, 1) : periods
 
   for (const period of targets) {
+    if (period.end) continue
     if (onlyRecent) {
       const daysSinceStart = daysBetween(period.start, today)
       if (daysSinceStart < 0 || daysSinceStart >= expectedLength) continue
@@ -443,7 +444,7 @@ export function computeFineGrainedInsights(periods = [], observations = [], toda
       ? `Typical cycle length: ${medianCycle} days (range ${minCycle}–${maxCycle}d across ${gaps.length} ${gaps.length === 1 ? 'cycle' : 'cycles'})`
       : 'Typical cycle length: Not enough history yet',
     avgDuration != null
-      ? `Average period duration: ${avgDuration} days (${completed.length} periods with end dates)`
+      ? `Average period duration: ${avgDuration} days (${completed.length} ${completed.length === 1 ? 'period with an end date' : 'periods with end dates'})`
       : 'Average period duration: No end dates logged yet',
     topSymptoms.length
       ? `Most logged symptoms: ${topSymptoms
@@ -551,4 +552,227 @@ export function computeCurrentPhase(periods = [], todayObservations = [], today,
     progress,
     isEstimate: true,
   }
+}
+
+const PATTERN_CATEGORIES = new Set(['symptoms', 'mood', 'energy', 'digestion'])
+
+function formatShortUtc(isoDay) {
+  return new Date(isoDay + 'T00:00:00Z').toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  })
+}
+
+/**
+ * Compute up to 8 personal symptom & mood pattern cards aligned across up to 4 recent cycles.
+ * Strictly descriptive and local-only: distinguishes logged symptom, other logged day, and unlogged gap.
+ */
+export function computePatternCards(
+  periods = [],
+  observations = [],
+  today,
+  showEstimates = true,
+  catalog = DEFAULT_CATALOG,
+) {
+  if (!periods.length || !observations.length) return []
+
+  // Map eligible observation kinds -> { label, categoryId }
+  const kindInfo = new Map()
+  for (const cat of catalog) {
+    if (!PATTERN_CATEGORIES.has(cat.id)) continue
+    for (const item of cat.items) {
+      kindInfo.set(item.kind, { label: item.label, categoryId: cat.id })
+    }
+  }
+  if (!kindInfo.size) return []
+
+  const est = showEstimates ? computeCycleEstimates(periods, today) : null
+  const periodDays = periodsToDaySet(periods)
+
+  // Build newest-first cycle descriptors
+  const allCycles = periods.map((period, idx) => {
+    const nextNewer = idx > 0 ? periods[idx - 1] : null
+    const durationDays = period.end ? daysBetween(period.start, period.end) + 1 : 1
+    const cycleLengthDays = nextNewer
+      ? daysBetween(period.start, nextNewer.start)
+      : Math.max(1, daysBetween(period.start, today) + 1)
+    const cycleEnd = nextNewer ? addDays(nextNewer.start, -1) : today
+    const isCurrent = idx === 0
+    const fertile = showEstimates
+      ? isCurrent
+        ? getCycleFertileWindow(period.start, est?.typicalLength ?? 28)
+        : getCycleFertileWindow(period.start, cycleLengthDays)
+      : null
+    return {
+      start: period.start,
+      durationDays,
+      cycleLengthDays: Math.max(durationDays, cycleLengthDays),
+      cycleEnd,
+      isCurrent,
+      fertile,
+    }
+  })
+
+  const recentCycles = allCycles.slice(0, 4)
+  const recentStarts = new Set(recentCycles.map(c => c.start))
+  const loggedDays = new Set(observations.map(o => o.day))
+
+  // Oldest-first for finding which cycle owns an observation date
+  const oldestCycles = [...allCycles].reverse()
+  function findCycleFor(day) {
+    let found = null
+    for (const c of oldestCycles) {
+      if (c.start <= day) found = c
+      else break
+    }
+    if (!found || day > found.cycleEnd) return null
+    return found
+  }
+
+  const byKind = new Map()
+  for (const obs of observations) {
+    const info = kindInfo.get(obs.kind)
+    if (!info) continue
+    let bucket = byKind.get(obs.kind)
+    if (!bucket) {
+      bucket = {
+        kind: obs.kind,
+        label: info.label,
+        categoryId: info.categoryId,
+        daysSet: new Set(),
+        latestDay: obs.day,
+        cycleDays: [],
+        recentMatchedStarts: new Set(),
+        recentFertileStarts: new Set(),
+      }
+      byKind.set(obs.kind, bucket)
+    }
+    if (bucket.daysSet.has(obs.day)) continue
+    bucket.daysSet.add(obs.day)
+    if (obs.day > bucket.latestDay) bucket.latestDay = obs.day
+
+    const cycle = findCycleFor(obs.day)
+    if (cycle) {
+      const cd = daysBetween(cycle.start, obs.day) + 1
+      if (cd >= 1 && cd <= 60) bucket.cycleDays.push(cd)
+      if (recentStarts.has(cycle.start)) {
+        bucket.recentMatchedStarts.add(cycle.start)
+        if (
+          showEstimates &&
+          cycle.fertile &&
+          obs.day >= cycle.fertile.fertileStart &&
+          obs.day <= cycle.fertile.fertileEnd
+        ) {
+          bucket.recentFertileStarts.add(cycle.start)
+        }
+      }
+    }
+  }
+
+  const ranked = Array.from(byKind.values())
+    .sort((a, b) =>
+      b.daysSet.size - a.daysSet.size ||
+      b.latestDay.localeCompare(a.latestDay) ||
+      a.kind.localeCompare(b.kind),
+    )
+    .slice(0, 8)
+
+  const totalCycles = recentCycles.length
+
+  return ranked.map(item => {
+    const count = item.daysSet.size
+    const cyclesMatched = item.recentMatchedStarts.size
+    const typicalCycleDay = item.cycleDays.length ? medianRoundedUp(item.cycleDays) : 1
+
+    const fertileCluster =
+      showEstimates &&
+      cyclesMatched >= 2 &&
+      item.recentFertileStarts.size >= Math.max(2, Math.ceil(cyclesMatched * 0.6))
+
+    let anchorLabel
+    if (fertileCluster) {
+      anchorLabel = 'Est. ovulation'
+    } else if (typicalCycleDay <= 5) {
+      anchorLabel = 'Period start'
+    } else {
+      anchorLabel = `Cycle day ${typicalCycleDay}`
+    }
+
+    let summary
+    if (cyclesMatched >= 2) {
+      if (fertileCluster) {
+        summary = `Often logged during your est. fertile window (${item.recentFertileStarts.size} of ${totalCycles} recent ${totalCycles === 1 ? 'cycle' : 'cycles'}).`
+      } else if (typicalCycleDay <= 5) {
+        summary = `Logged around period start (Cycle Day ${typicalCycleDay}) in ${cyclesMatched} of your last ${totalCycles} cycles.`
+      } else {
+        summary = `Logged around Cycle Day ${typicalCycleDay} in ${cyclesMatched} of your last ${totalCycles} cycles.`
+      }
+    } else if (cyclesMatched === 1) {
+      summary = `Logged on Cycle Day ${typicalCycleDay}. Log across more cycles to see if it repeats.`
+    } else {
+      summary = `Logged ${count} ${count === 1 ? 'time' : 'times'} in earlier history. Log in recent cycles to spot repeating timing.`
+    }
+
+    const rows = recentCycles.map(cycle => {
+      let windowStart
+      if (fertileCluster && cycle.fertile) {
+        windowStart = Math.max(1, cycle.fertile.ovulationIdx + 1 - 4)
+      } else if (typicalCycleDay <= 5) {
+        windowStart = 1
+      } else {
+        windowStart = Math.max(1, typicalCycleDay - 4)
+      }
+
+      const cells = Array.from({ length: 9 }, (_, offset) => {
+        const cycleDay = windowStart + offset
+        const day = addDays(cycle.start, cycleDay - 1)
+        const inBounds = day >= cycle.start && day <= cycle.cycleEnd && day <= today
+        const isPeriod = inBounds && (periodDays.has(day) || cycleDay <= cycle.durationDays)
+        const isOvulation = Boolean(showEstimates && cycle.fertile && cycleDay - 1 === cycle.fertile.ovulationIdx)
+        const isFertile = Boolean(
+          showEstimates &&
+            cycle.fertile &&
+            cycleDay - 1 >= cycle.fertile.fertileStartIdx &&
+            cycleDay - 1 <= cycle.fertile.fertileEndIdx,
+        )
+        const hasMatch = inBounds && item.daysSet.has(day)
+        const hasOtherLog = inBounds && !hasMatch && loggedDays.has(day)
+        const isUnlogged = inBounds && !hasMatch && !hasOtherLog
+        return {
+          day,
+          cycleDay,
+          inBounds,
+          isPeriod,
+          isFertile,
+          isOvulation,
+          hasMatch,
+          hasOtherLog,
+          isUnlogged,
+        }
+      })
+
+      return {
+        start: cycle.start,
+        label: cycle.isCurrent ? 'Current cycle' : `${cycle.cycleLengthDays} days`,
+        subtitle: cycle.isCurrent
+          ? `Started ${formatShortUtc(cycle.start)}`
+          : `${formatShortUtc(cycle.start)} – ${formatShortUtc(cycle.cycleEnd)}`,
+        isCurrent: cycle.isCurrent,
+        cells,
+      }
+    })
+
+    return {
+      kind: item.kind,
+      label: item.label,
+      categoryId: item.categoryId,
+      count,
+      cyclesMatched,
+      totalCycles,
+      anchorLabel,
+      summary,
+      rows,
+    }
+  })
 }
