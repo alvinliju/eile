@@ -1,0 +1,659 @@
+.daily-editor {
+  display: grid;
+  gap: 18px;
+}
+
+.daily-editor .obs-chip {
+  min-height: 40px;
+  font-size: 13.5px;
+  padding: 7px 12px;
+  gap: 6px;
+}
+
+.daily-editor .search-box:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+.daily-editor input {
+  font-size: 16px;
+}
+
+.daily-editor .num-obs-controls {
+  flex-wrap: wrap;
+}
+
+.cat-toggle-list .cat-toggle-row:focus-visible {
+  outline-offset: -3px;
+}
+
+/* Clue-style 7-day color-coded week strip inside Track sheet */
+.track-week-strip {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  padding: 10px 8px 8px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.track-week-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 2px;
+  border-radius: 12px;
+  border: 0;
+  background: transparent;
+  min-height: 60px;
+}
+
+.track-week-day:hover:not(:disabled) {
+  background: var(--side);
+}
+
+.track-week-day:disabled {
+  opacity: 1;
+  color: #a4a2a0;
+  cursor: default;
+}
+
+.track-week-day small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--subtle);
+  line-height: 1;
+}
+
+.track-week-day[aria-current="date"] small {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.track-week-pill {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  border: 1.5px solid transparent;
+  transition: background-color 120ms ease, border-color 120ms ease, transform 100ms ease;
+}
+
+.track-week-day:disabled .track-week-pill {
+  color: #a4a2a0;
+}
+
+.track-week-day:active:not(:disabled) .track-week-pill {
+  transform: scale(0.94);
+}
+
+.track-week-day.recorded .track-week-pill {
+  background: var(--rose);
+  color: #fff;
+}
+
+.track-week-day.projected .track-week-pill {
+  background: var(--petal);
+  color: #fff;
+}
+
+.track-week-day.fertile .track-week-pill {
+  background: #68b8c7;
+  color: #fff;
+}
+
+.track-week-day[aria-current="date"] .track-week-pill {
+  border-color: var(--ink);
+}
+
+.track-week-day[aria-pressed="true"] .track-week-pill {
+  border: 2px solid var(--teal);
+}
+
+.track-week-day:is(.recorded, .projected, .fertile)[aria-current="date"] .track-week-pill,
+.track-week-day:is(.recorded, .projected, .fertile)[aria-pressed="true"] .track-week-pill {
+  box-shadow: inset 0 0 0 1.5px var(--paper);
+}
+
+.track-ovulation-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #d6f4fa;
+  box-shadow: 0 0 0 1px var(--teal);
+  font-style: normal;
+}
+
+.track-week-dot {
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  background: transparent;
+}
+
+.track-week-dot.logged {
+  background: var(--teal);
+}
+
+/* Daily note card */
+.daily-note-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.daily-note-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.daily-note-head label {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.daily-note-textarea {
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14.5px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.daily-note-textarea::placeholder {
+  color: var(--subtle);
+}
+
+.daily-note-textarea:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 1px;
+}
+
+.daily-note-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.daily-note-save {
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 12.5px;
+  border-radius: 999px;
+  border-color: var(--teal);
+  color: var(--teal);
+  font-weight: 600;
+}
+
+.daily-note-save:hover:not(:disabled) {
+  background: #eaf7f9;
+}
+
+/* Clue-style teal Done pill button in DayPanel footer */
+.panel-footer .day-panel-done {
+  background: var(--teal);
+  color: #fff;
+  border-radius: 999px;
+  min-height: 40px;
+  padding: 8px 22px;
+  font-weight: 600;
+  border-color: transparent;
+}
+
+.panel-footer .day-panel-done:hover:not(:disabled) {
+  background: #006f85;
+}
+
+/* Quick feelings card ("What are you feeling today?") */
+.quick-feelings-card {
+  display: grid;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.quick-feelings-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quick-feelings-head h3 {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.quick-feelings-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.quick-feeling-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  padding: 6px 2px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+}
+
+.quick-feeling-btn:hover:not(:disabled) {
+  background: var(--side);
+}
+
+.quick-feeling-circle {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid transparent;
+  transition: transform 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.quick-feeling-btn:active .quick-feeling-circle {
+  transform: scale(0.95);
+}
+
+.quick-feeling-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  color: #fff;
+  border: 2px solid var(--paper);
+}
+
+.quick-feeling-label {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--ink);
+  line-height: 1.2;
+  text-align: center;
+}
+
+.quick-amber .quick-feeling-circle {
+  background: #fff5df;
+  color: #a8640e;
+  border-color: #f3dca8;
+}
+.quick-amber.active .quick-feeling-circle {
+  background: #ffe6b3;
+  border-color: #c27812;
+}
+.quick-amber.active .quick-feeling-badge {
+  background: #a8640e;
+}
+
+.quick-rose .quick-feeling-circle {
+  background: #fff0f2;
+  color: #b4244b;
+  border-color: #f5c6d0;
+}
+.quick-rose.active .quick-feeling-circle {
+  background: #ffd6de;
+  border-color: #b4244b;
+}
+.quick-rose.active .quick-feeling-badge {
+  background: #b4244b;
+}
+
+.quick-peach .quick-feeling-circle {
+  background: #fff3ea;
+  color: #b25224;
+  border-color: #f4d2bc;
+}
+.quick-peach.active .quick-feeling-circle {
+  background: #ffe0cc;
+  border-color: #c25c2b;
+}
+.quick-peach.active .quick-feeling-badge {
+  background: #b25224;
+}
+
+.quick-teal .quick-feeling-circle {
+  background: #eaf7f9;
+  color: var(--teal-ink);
+  border-color: #bae0e6;
+}
+.quick-teal.active .quick-feeling-circle {
+  background: #cfedf2;
+  border-color: var(--teal-ink);
+}
+.quick-teal.active .quick-feeling-badge {
+  background: var(--teal-ink);
+}
+
+/* Category cards in DayPanel */
+.cat-group-card {
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.cat-group-card.is-focused {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.cat-group-head {
+  display: grid;
+  gap: 2px;
+}
+
+.cat-group-head h3 {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.cat-subgroup {
+  display: grid;
+  gap: 7px;
+}
+
+.cat-subgroup + .cat-subgroup {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.cat-subgroup-label {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: var(--subtle);
+}
+
+/* Category-themed tinted chips */
+.tinted-chip {
+  background: var(--pill-bg, var(--surface));
+  border-color: var(--pill-border, var(--line));
+  color: var(--pill-ink, var(--ink));
+}
+
+.tinted-chip:hover:not(:disabled) {
+  background: var(--pill-hover, var(--side));
+  border-color: var(--pill-hover-border, var(--pill-border, var(--line)));
+}
+
+.tinted-chip.active {
+  background: var(--pill-active-bg, var(--tint));
+  border-color: var(--pill-active-border, var(--accent));
+  color: var(--pill-active-ink, var(--accent));
+  font-weight: 600;
+}
+
+.tinted-chip.active:hover:not(:disabled) {
+  background: var(--pill-active-hover, var(--tint-strong));
+}
+
+.tinted-chip svg {
+  opacity: 0.85;
+}
+
+.tinted-chip.active svg {
+  opacity: 1;
+}
+
+/* Category palette tokens (harmonized with Eile's paper, ink, rose, teal) */
+.cat-flow,
+.cat-symptoms {
+  --pill-bg: #fff6f7;
+  --pill-border: #f2d5dc;
+  --pill-ink: #4b2a33;
+  --pill-hover: #ffeaee;
+  --pill-hover-border: #e7b9c4;
+  --pill-active-bg: #ffe0e7;
+  --pill-active-border: #b4244b;
+  --pill-active-ink: #991f40;
+  --pill-active-hover: #ffd1dc;
+}
+
+.cat-mood {
+  --pill-bg: #fffaf0;
+  --pill-border: #f1dfba;
+  --pill-ink: #4f3a18;
+  --pill-hover: #fff1d6;
+  --pill-hover-border: #e5c88c;
+  --pill-active-bg: #ffe7b8;
+  --pill-active-border: #b56d0e;
+  --pill-active-ink: #8a5108;
+  --pill-active-hover: #ffdd9e;
+}
+
+.cat-discharge {
+  --pill-bg: #f8f5fd;
+  --pill-border: #e0d5f3;
+  --pill-ink: #3c2f59;
+  --pill-hover: #efe8fb;
+  --pill-hover-border: #cbbbe9;
+  --pill-active-bg: #e5daf9;
+  --pill-active-border: #6b4fa3;
+  --pill-active-ink: #523985;
+  --pill-active-hover: #d8c8f5;
+}
+
+.cat-activity {
+  --pill-bg: #f2faf5;
+  --pill-border: #cce5d5;
+  --pill-ink: #234530;
+  --pill-hover: #e3f4e9;
+  --pill-hover-border: #add6bc;
+  --pill-active-bg: #d4eedd;
+  --pill-active-border: #2a7547;
+  --pill-active-ink: #1f5c37;
+  --pill-active-hover: #c3e6cf;
+}
+
+.cat-energy,
+.cat-tests,
+.cat-biometrics {
+  --pill-bg: #f1f9fb;
+  --pill-border: #c9e4e9;
+  --pill-ink: #1b434b;
+  --pill-hover: #e2f3f6;
+  --pill-hover-border: #a7d4dc;
+  --pill-active-bg: #d1ecf1;
+  --pill-active-border: #066a78;
+  --pill-active-ink: #055561;
+  --pill-active-hover: #bfe4eb;
+}
+
+.cat-digestion {
+  --pill-bg: #fdf7f1;
+  --pill-border: #eedac7;
+  --pill-ink: #4f3620;
+  --pill-hover: #faece0;
+  --pill-hover-border: #e2c2a4;
+  --pill-active-bg: #f6e0cc;
+  --pill-active-border: #a35c20;
+  --pill-active-ink: #7f4514;
+  --pill-active-hover: #f0d3b8;
+}
+
+.cat-sex {
+  --pill-bg: #fdf4f8;
+  --pill-border: #edd0df;
+  --pill-ink: #4d293b;
+  --pill-hover: #fae6f0;
+  --pill-hover-border: #e0b3ca;
+  --pill-active-bg: #f5d6e6;
+  --pill-active-border: #9e3168;
+  --pill-active-ink: #7d2250;
+  --pill-active-hover: #efc5db;
+}
+
+.cat-contraceptives {
+  --pill-bg: #f2f8fd;
+  --pill-border: #cbe0f3;
+  --pill-ink: #223d57;
+  --pill-hover: #e4f0fb;
+  --pill-hover-border: #a8cbe9;
+  --pill-active-bg: #d4e8fa;
+  --pill-active-border: #2b679e;
+  --pill-active-ink: #1f507d;
+  --pill-active-hover: #c2dff7;
+}
+
+/* CheckInModal warm vs tender mood chips & private note */
+.checkin-editor {
+  gap: 20px;
+}
+
+.checkin-section {
+  gap: 10px;
+}
+
+.checkin-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tinted-chip.mood-warm {
+  --pill-bg: #fffaf0;
+  --pill-border: #f1dfba;
+  --pill-ink: #4f3a18;
+  --pill-hover: #fff1d6;
+  --pill-hover-border: #e5c88c;
+  --pill-active-bg: #ffe7b8;
+  --pill-active-border: #b56d0e;
+  --pill-active-ink: #8a5108;
+  --pill-active-hover: #ffdd9e;
+}
+
+.tinted-chip.mood-tender {
+  --pill-bg: #f9f4fb;
+  --pill-border: #e5d4ec;
+  --pill-ink: #462f52;
+  --pill-hover: #f2e7f7;
+  --pill-hover-border: #d5b9e2;
+  --pill-active-bg: #ebd9f4;
+  --pill-active-border: #87478f;
+  --pill-active-ink: #6a3272;
+  --pill-active-hover: #e1c8ee;
+}
+
+.private-note-section {
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.private-note-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 15px;
+}
+
+.private-note-input::placeholder {
+  color: var(--subtle);
+}
+
+.note-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--subtle);
+  line-height: 1.35;
+}
+
+.note-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 400px) {
+  .track-week-strip {
+    padding: 8px 4px 6px;
+    gap: 2px;
+  }
+
+  .track-week-pill {
+    width: 30px;
+    height: 30px;
+    font-size: 13px;
+    border-radius: 9px;
+  }
+
+  .daily-note-card {
+    padding: 12px;
+  }
+
+  .quick-feelings-card {
+    padding: 12px;
+  }
+
+  .quick-feelings-grid {
+    gap: 4px;
+  }
+
+  .quick-feeling-circle {
+    width: 44px;
+    height: 44px;
+  }
+
+  .quick-feeling-label {
+    font-size: 11.5px;
+  }
+
+  .cat-group-card {
+    padding: 12px;
+  }
+
+  .daily-editor .obs-chip {
+    min-height: 38px;
+    padding: 6px 11px;
+    font-size: 13px;
+  }
+}

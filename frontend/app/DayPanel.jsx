@@ -1,342 +1,520 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowLeft, Check, ChevronLeft, ChevronRight, Search, SlidersHorizontal, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  Activity,
+  Ban,
+  BatteryCharging,
+  BatteryLow,
+  BedDouble,
+  Bike,
+  Check,
+  CircleAlert,
+  CircleDot,
+  Cloud,
+  CloudLightning,
+  CloudMoon,
+  CloudRain,
+  Cookie,
+  Droplet,
+  Droplets,
+  Dumbbell,
+  Feather,
+  Flame,
+  FlaskConical,
+  Flower2,
+  Footprints,
+  Heart,
+  Lock,
+  Moon,
+  PersonStanding,
+  Pill,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Smile,
+  Sparkles,
+  Sun,
+  TestTube2,
+  Thermometer,
+  Trash2,
+  Utensils,
+  Waves,
+  Wind,
+  Zap,
+} from 'lucide-react'
 import Panel from './ui/Panel.jsx'
-import { DEFAULT_CATALOG, DEFAULT_ENABLED_CATEGORIES } from './catalog.js'
-import { daysBetween } from './dates.js'
-import { getDayState } from './dayIndex.js'
-import { saveLocalCategories, saveObservations } from './storage.js'
-import { deleteObservation, saveCategories, writeObservation } from './journal.js'
+import { daysBetween, formatDay, offsetDay } from './dates.js'
+import {
+  computeCycleEstimates,
+  computeProjectedContinuationDays,
+  getCycleFertileWindow,
+  getDayState,
+} from './dayIndex.js'
+import {
+  readNote,
+  readShowEstimates,
+  saveLocalCategories,
+  saveNote,
+  saveObservations,
+} from './storage.js'
+import './day-panel.css'
 
-function addDays(isoDay, offset) {
-  const d = new Date(isoDay + 'T00:00:00Z')
-  d.setUTCDate(d.getUTCDate() + offset)
-  return d.toISOString().slice(0, 10)
+const intensity = new Set(['flow_light', 'flow_medium', 'flow_heavy'])
+const WEEKDAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
+const MAX_NOTE_LENGTH = 280
+
+const QUICK_FEELINGS = [
+  { kind: 'mood_calm', label: 'Calm', tone: 'quick-amber', icon: Feather },
+  { kind: 'cramps', label: 'Cramps', tone: 'quick-rose', icon: Zap },
+  { kind: 'bloating', label: 'Bloating', tone: 'quick-peach', icon: Waves },
+  { kind: 'fatigue', label: 'Fatigue', tone: 'quick-teal', icon: BatteryLow },
+]
+
+const ITEM_ICONS = {
+  // Flow
+  flow_light: Droplet,
+  flow_medium: Droplets,
+  flow_heavy: Droplets,
+  spotting: CircleDot,
+  blood_clots: CircleAlert,
+  // Symptoms
+  cramps: Zap,
+  headache: Sparkles,
+  fatigue: BatteryLow,
+  bloating: Waves,
+  tender_breasts: Heart,
+  backache: Activity,
+  nausea: Wind,
+  acne: CircleDot,
+  body_ache: Activity,
+  hot_flashes: Flame,
+  dizziness: RefreshCw,
+  // Mood
+  mood_calm: Feather,
+  mood_happy: Smile,
+  mood_energetic: Sun,
+  mood_grateful: Heart,
+  mood_sensitive: Flower2,
+  mood_change: RefreshCw,
+  mood_irritable: Flame,
+  mood_anxious: CloudLightning,
+  mood_overwhelmed: CloudRain,
+  mood_low: Cloud,
+  // Discharge
+  discharge_dry: Wind,
+  discharge_sticky: CircleDot,
+  discharge_creamy: Droplet,
+  discharge_egg_white: Sparkles,
+  discharge_watery: Droplets,
+  discharge_unusual: CircleAlert,
+  // Activity
+  activity_none: Ban,
+  activity_walking: Footprints,
+  activity_yoga: PersonStanding,
+  activity_running: Activity,
+  activity_gym: Dumbbell,
+  activity_cycling: Bike,
+  activity_swimming: Waves,
+  // Sleep & energy
+  sleep_good: Moon,
+  sleep_poor: CloudMoon,
+  sleep_vivid_dreams: Sparkles,
+  sleep_nap: BedDouble,
+  energy_high: BatteryCharging,
+  energy_low: BatteryLow,
+  // Digestion
+  digestion_normal: Utensils,
+  digestion_constipated: CircleDot,
+  digestion_diarrhea: Waves,
+  digestion_cravings: Cookie,
+  // Sex & drive
+  sex_protected: ShieldCheck,
+  sex_unprotected: ShieldAlert,
+  sex_none: Ban,
+  libido_high: Flame,
+  sex_pain: CircleAlert,
+  // Biometrics
+  bbt_c: Thermometer,
+  // Contraceptives
+  oc_on_time: Pill,
+  oc_missed: CircleAlert,
+  oc_double: Pill,
+  bc_condom: ShieldCheck,
+  bc_diaphragm: ShieldCheck,
+  bc_cervical_cap: ShieldCheck,
+  bc_sponge: ShieldCheck,
+  bc_spermicide: ShieldCheck,
+  bc_withdrawal: ShieldAlert,
+  ec_taken: ShieldAlert,
+  bc_shot: Pill,
+  patch_new: Pill,
+  patch_removed: Pill,
+  ring_new: Pill,
+  ring_removed: Pill,
+  iud_new: ShieldCheck,
+  iud_strings: ShieldCheck,
+  iud_removed: ShieldAlert,
+  implant_new: ShieldCheck,
+  implant_removed: ShieldAlert,
+  // Tests
+  lh_positive: TestTube2,
+  lh_negative: TestTube2,
+  pregnancy_negative: FlaskConical,
+  pregnancy_positive: FlaskConical,
 }
 
-function formatHeading(isoDay, today) {
-  if (isoDay === today) return 'Today'
-  return new Date(isoDay + 'T00:00:00Z').toLocaleDateString('en-US', {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  })
+function Measurement({ item, entry, onChange }) {
+  const [draft, setDraft] = useState(null)
+  const value = draft ?? entry?.value ?? ''
+  return (
+    <form className="num-obs-row" onSubmit={event => {
+      event.preventDefault()
+      if (onChange(Number(value))) setDraft(null)
+    }}>
+      <label htmlFor={item.kind}>{item.label} ({item.unit})</label>
+      <div className="num-obs-controls">
+        <input id={item.kind} type="number" inputMode="decimal" min={item.min} max={item.max}
+          step="any" placeholder={item.placeholder} required value={value}
+          onChange={event => setDraft(event.target.value)} />
+        <button className="btn-outline" disabled={value === '' || draft == null}>Save</button>
+        {entry && (
+          <button type="button" className="danger-ghost" aria-label={'Clear ' + item.label}
+            onClick={() => { if (onChange(null)) setDraft(null) }}>
+            <Trash2 size={16} />
+          </button>
+        )}
+      </div>
+    </form>
+  )
 }
 
 export default function DayPanel({
   day,
   history,
   dayIndex,
-  server,
+  category,
+  showEstimates,
   onSelectDay,
   onClose,
   onReload,
 }) {
-  const state = getDayState(dayIndex, day)
-  const dayObservations = state.observations
-  const catalog = history.catalog ?? DEFAULT_CATALOG
-  const enabledCategories = history.enabledCategories ?? DEFAULT_ENABLED_CATEGORIES
-
   const [query, setQuery] = useState('')
-  const [editingCategories, setEditingCategories] = useState(false)
-  const [numDrafts, setNumDrafts] = useState({})
-  const [busy, setBusy] = useState(false)
+  const [showAll, setShowAll] = useState(false)
   const [error, setError] = useState('')
-  const submitting = useRef(false)
+  const [notice, setNotice] = useState('')
+  const [note, setNote] = useState(() => readNote(day))
+  const [savedNote, setSavedNote] = useState(() => readNote(day))
+  const { catalog, enabledCategories, observations } = history
+  const estimatesOn = showEstimates ?? readShowEstimates()
+  const entries = getDayState(dayIndex, day).observations
+  const customize = category === 'customize'
+  const effectiveCategory = showAll ? 'all' : category
+  const isSexBundle = effectiveCategory === 'sex'
+  const focused = !isSexBundle && catalog.find(c => c.id === effectiveCategory)
+  const bundleCats = isSexBundle
+    ? catalog.filter(c => c.id === 'sex' || c.id === 'contraceptives')
+    : null
+  const title = customize
+    ? 'Customize daily log'
+    : isSexBundle
+      ? 'Sex & contraceptives'
+      : focused?.label ?? 'All categories'
+  const subtitle = customize
+    ? 'Choose your shortcuts. Recorded entries stay visible on the day you logged them.'
+    : formatDay(day, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+  const filter = query.toLowerCase().trim()
+  const visible = bundleCats
+    ? bundleCats
+    : focused
+      ? [focused]
+      : catalog.map(c => c.label.toLowerCase().includes(filter)
+          ? c
+          : { ...c, items: c.items.filter(i => i.label.toLowerCase().includes(filter) || (i.group && i.group.toLowerCase().includes(filter))) }
+        ).filter(c => c.items.length)
+  const scopedCats = bundleCats ?? (focused ? [focused] : null)
+  const inFocus = entry => entry.day === day && scopedCats?.some(c => c.items.some(i => i.kind === entry.kind))
 
   useEffect(() => {
-    setNumDrafts({})
-    setError('')
+    const next = readNote(day)
+    setNote(next)
+    setSavedNote(next)
   }, [day])
 
-  const cycleSubtitle = useMemo(() => {
-    const latestBefore = history.periods.find(p => p.start <= day)
-    if (!latestBefore) return day
-    return `Cycle day ${daysBetween(latestBefore.start, day) + 1} · ${day}`
-  }, [history.periods, day])
+  const weekDays = useMemo(() => {
+    const weekStart = offsetDay(day, -((new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7))
+    return Array.from({ length: 7 }, (_, i) => offsetDay(weekStart, i))
+  }, [day])
 
-  const visibleCategories = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    if (q) {
-      return catalog
-        .map(cat => ({
-          ...cat,
-          items: cat.items.filter(item => item.label.toLowerCase().includes(q)),
-        }))
-        .filter(cat => cat.items.length > 0)
+  const weekEstimates = useMemo(() => {
+    const projected = new Set()
+    const fertile = new Set()
+    const ovulation = new Set()
+    if (!estimatesOn || !history.periods?.length) {
+      return { projected, fertile, ovulation }
     }
-    const enabledSet = new Set(enabledCategories)
-    return catalog.filter(cat => enabledSet.has(cat.id))
-  }, [catalog, enabledCategories, query])
+    const proj = computeProjectedContinuationDays(
+      history.periods, history.summary, history.date,
+      { onlyRecent: true, showNextPeriod: true },
+    ).days
+    for (const d of proj) projected.add(d)
 
-  async function run(action) {
-    if (submitting.current) return
-    submitting.current = true
-    setBusy(true)
-    setError('')
+    const addWindow = win => {
+      if (!win) return
+      ovulation.add(win.ovulationDay)
+      const span = daysBetween(win.fertileStart, win.fertileEnd)
+      for (let i = 0; i <= span; i++) fertile.add(offsetDay(win.fertileStart, i))
+    }
+    for (let i = 1; i < history.periods.length; i++) {
+      const cycleStart = history.periods[i].start
+      const nextStart = history.periods[i - 1].start
+      addWindow(getCycleFertileWindow(cycleStart, daysBetween(cycleStart, nextStart)))
+    }
+    const est = computeCycleEstimates(history.periods, history.date)
+    if (est) {
+      addWindow(getCycleFertileWindow(history.periods[0].start, est.typicalLength))
+      if (est.nextPeriodStart) {
+        addWindow(getCycleFertileWindow(est.nextPeriodStart, est.typicalLength))
+      }
+    }
+    return { projected, fertile, ovulation }
+  }, [estimatesOn, history.periods, history.summary, history.date])
+
+  function commit(write, message) {
     try {
-      await action()
+      write()
+      onReload()
+      setError('')
+      setNotice(message)
+      return true
     } catch (err) {
+      setNotice('')
       setError(err.message)
-    } finally {
-      submitting.current = false
-      setBusy(false)
+      return false
     }
   }
 
-  function toggleObservation(kind) {
-    const existing = dayObservations.find(obs => obs.kind === kind)
-    run(async () => {
-      if (server) {
-        if (existing) await deleteObservation(existing)
-        else await writeObservation({ day, kind }, null)
-      } else {
-        const next = existing
-          ? history.observations.filter(o => !(o.day === day && o.kind === kind))
-          : [...history.observations, { day, kind }]
-        saveObservations(history, next)
-      }
-      await onReload()
+  function changeEntry(kind, value) {
+    const next = observations.filter(o => {
+      if (o.day !== day) return true
+      if (value !== null && intensity.has(kind) && intensity.has(o.kind)) return false
+      return o.kind !== kind
     })
-  }
-
-  function saveNumericObservation(item) {
-    const existing = dayObservations.find(obs => obs.kind === item.kind)
-    const raw = numDrafts[item.kind] ?? (existing?.value != null ? String(existing.value) : '')
-    const parsed = Number(raw)
-    if (raw === '' || !Number.isFinite(parsed)) {
-      setError(`Enter a valid number for ${item.label.toLowerCase()}.`)
-      return
+    if (value !== null) {
+      next.push(value === undefined ? { day, kind } : { day, kind, value })
     }
-    run(async () => {
-      if (server) {
-        await writeObservation({ day, kind: item.kind, value: parsed }, existing ?? null)
-      } else {
-        const next = [
-          ...history.observations.filter(o => !(o.day === day && o.kind === item.kind)),
-          { day, kind: item.kind, value: parsed },
-        ]
-        saveObservations(history, next)
-      }
-      setNumDrafts(prev => {
-        const copy = { ...prev }
-        delete copy[item.kind]
-        return copy
-      })
-      await onReload()
-    })
+    return commit(() => saveObservations(history, next), value === null ? 'Entry removed' : 'Saved on this device')
   }
 
-  function clearNumericObservation(kind) {
-    const existing = dayObservations.find(obs => obs.kind === kind)
-    if (!existing) return
-    run(async () => {
-      if (server) {
-        await deleteObservation(existing)
-      } else {
-        const next = history.observations.filter(o => !(o.day === day && o.kind === kind))
-        saveObservations(history, next)
-      }
-      setNumDrafts(prev => {
-        const copy = { ...prev }
-        delete copy[kind]
-        return copy
-      })
-      await onReload()
-    })
+  function persistNote() {
+    const trimmed = note.trim().slice(0, MAX_NOTE_LENGTH)
+    if (trimmed === savedNote) return
+    if (commit(() => saveNote(day, trimmed), trimmed ? 'Note saved' : 'Note cleared')) {
+      setNote(trimmed)
+      setSavedNote(trimmed)
+    }
   }
 
-  function toggleCategory(categoryId) {
-    const enabledSet = new Set(enabledCategories)
-    if (enabledSet.has(categoryId)) enabledSet.delete(categoryId)
-    else enabledSet.add(categoryId)
-    const next = catalog.map(c => c.id).filter(id => enabledSet.has(id))
-    run(async () => {
-      if (server) {
-        await saveCategories(next)
-      } else {
-        saveLocalCategories(next)
-      }
-      await onReload()
-    })
+  function handleClose() {
+    persistNote()
+    onClose()
   }
 
-  const canGoNext = day < history.date
+  function toggleCategory(id) {
+    const next = enabledCategories.includes(id)
+      ? enabledCategories.filter(c => c !== id)
+      : [...enabledCategories, id]
+    commit(() => saveLocalCategories(next), 'Shortcuts updated')
+  }
 
-  const footer = editingCategories ? null : (
-    <>
-      <div className="panel-footer-spacer" />
-      <button type="button" className="primary" disabled={busy} onClick={onClose}>Done</button>
-    </>
-  )
+  const noteDirty = note.trim() !== savedNote
 
   return (
-    <Panel
-      title={editingCategories ? 'Edit categories' : formatHeading(day, history.date)}
-      subtitle={editingCategories ? 'Choose which symptom categories appear' : cycleSubtitle}
-      busy={busy}
-      error={error}
-      onClose={onClose}
-      footer={footer}
-    >
-      {editingCategories ? (
-        <section className="cat-editor">
-          <button
-            type="button"
-            className="btn-outline cat-back"
-            onClick={() => setEditingCategories(false)}
-          >
-            <ArrowLeft size={15} /> Back to {formatHeading(day, history.date)}
-          </button>
-
-          <div className="cat-toggle-list">
-            {catalog.map(cat => {
-              const on = enabledCategories.includes(cat.id)
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  role="switch"
-                  aria-checked={on}
-                  className="cat-toggle-row"
-                  onClick={() => toggleCategory(cat.id)}
-                >
-                  <div>
-                    <strong>{cat.label}</strong>
-                    <small>{cat.items.map(i => i.label).slice(0, 4).join(', ')}</small>
-                  </div>
-                  <span className={on ? 'switch on' : 'switch'} aria-hidden="true" />
-                </button>
-              )
-            })}
-          </div>
-        </section>
+    <Panel title={title} subtitle={subtitle} onClose={handleClose} footer={<>
+      {scopedCats && entries.some(inFocus) && !scopedCats.some(c => c.items.some(i => i.type === 'number')) &&
+        <button className="danger-ghost" onClick={() =>
+          commit(() => saveObservations(history, observations.filter(o => !inFocus(o))), 'Entries cleared')
+        }>Clear</button>}
+      {scopedCats && !customize && (
+        <button type="button" className="btn-outline" onClick={() => setShowAll(true)}>All categories</button>
+      )}
+      <div className="panel-footer-spacer" />
+      {error ? <small role="alert" className="panel-error">{error}</small> : <small role="status">{notice}</small>}
+      <button className="primary day-panel-done" onClick={handleClose}>Done</button>
+    </>}>
+      {customize ? (
+        <div className="cat-toggle-list">
+          {catalog.map(c => {
+            const on = enabledCategories.includes(c.id)
+            return (
+              <button key={c.id} role="switch" aria-checked={on} className="cat-toggle-row"
+                onClick={() => toggleCategory(c.id)}>
+                <div>
+                  <strong>{c.label}</strong>
+                  <small>{c.items.slice(0, 4).map(i => i.label).join(', ')}</small>
+                </div>
+                <span className={on ? 'switch on' : 'switch'} aria-hidden="true" />
+              </button>
+            )
+          })}
+        </div>
       ) : (
-        <>
-          <div className="day-toolbar">
-            <div className="day-stepper" role="group" aria-label="Change day">
-              <button
-                type="button"
-                className="btn-outline"
-                aria-label="Previous day"
-                onClick={() => onSelectDay(addDays(day, -1))}
-              >
-                <ChevronLeft size={16} /> Prev day
-              </button>
-              <button
-                type="button"
-                className="btn-outline"
-                aria-label="Next day"
-                disabled={!canGoNext}
-                onClick={() => onSelectDay(addDays(day, 1))}
-              >
-                Next day <ChevronRight size={16} />
-              </button>
+        <div className="daily-editor">
+          {onSelectDay && (
+            <div className="track-week-strip" role="group" aria-label="Switch day">
+              {weekDays.map((d, idx) => {
+                const state = getDayState(dayIndex, d)
+                const isRecorded = Boolean(state.period)
+                const isProjected = !isRecorded && weekEstimates.projected.has(d)
+                const isFertile = !isRecorded && !isProjected && weekEstimates.fertile.has(d)
+                const isOvulation = !isRecorded && !isProjected && weekEstimates.ovulation.has(d)
+                const hasLogs = state.observations.length > 0 || Boolean(history.notes?.[d])
+                const isFuture = d > history.date
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    disabled={isFuture}
+                    aria-pressed={d === day}
+                    aria-current={d === history.date ? 'date' : undefined}
+                    aria-label={
+                      formatDay(d, { weekday: 'long', month: 'long', day: 'numeric' }) +
+                      (isRecorded ? ', period' : '') +
+                      (isProjected ? ', estimated period' : '') +
+                      (isOvulation ? ', estimated ovulation' : isFertile ? ', estimated fertile' : '')
+                    }
+                    className={
+                      'track-week-day' +
+                      (isRecorded ? ' recorded' : '') +
+                      (isProjected ? ' projected' : '') +
+                      (isFertile ? ' fertile' : '')
+                    }
+                    onClick={() => {
+                      persistNote()
+                      onSelectDay(d)
+                    }}
+                  >
+                    <small>{WEEKDAY_LETTERS[idx]}</small>
+                    <span className="track-week-pill">
+                      {isOvulation && <em className="track-ovulation-dot" aria-hidden="true" />}
+                      {Number(d.slice(-2))}
+                    </span>
+                    <i className={hasLogs ? 'track-week-dot logged' : 'track-week-dot'} aria-hidden="true" />
+                  </button>
+                )
+              })}
             </div>
+          )}
 
-            <label className="search-box">
-              <Search size={15} />
-              <input
-                type="search"
-                placeholder="Search symptoms…"
-                value={query}
-                onChange={event => setQuery(event.target.value)}
+          {!scopedCats && <label className="search-box">
+            <Search size={16} />
+            <input type="search" aria-label="Search categories and symptoms" placeholder="Search categories and symptoms"
+              value={query} onChange={event => setQuery(event.target.value)} />
+          </label>}
+
+          {!scopedCats && !filter && (
+            <section className="quick-feelings-card" aria-label="What are you feeling today?">
+              <div className="quick-feelings-head">
+                <h3>What are you feeling today?</h3>
+                <small>One-tap quick log</small>
+              </div>
+              <div className="quick-feelings-grid">
+                {QUICK_FEELINGS.map(item => {
+                  const active = entries.some(o => o.kind === item.kind)
+                  const Icon = item.icon
+                  return (
+                    <button
+                      key={item.kind}
+                      type="button"
+                      aria-pressed={active}
+                      className={`quick-feeling-btn ${item.tone}${active ? ' active' : ''}`}
+                      onClick={() => changeEntry(item.kind, active ? null : undefined)}
+                    >
+                      <span className="quick-feeling-circle" aria-hidden="true">
+                        <Icon size={19} />
+                        {active && <span className="quick-feeling-badge"><Check size={11} /></span>}
+                      </span>
+                      <span className="quick-feeling-label">{item.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
+          )}
+
+          {!scopedCats && !filter && (
+            <section className="daily-note-card" aria-label="Daily note">
+              <div className="daily-note-head">
+                <label htmlFor="daily-note-input">Daily note</label>
+                <span className="note-count">{note.length}/{MAX_NOTE_LENGTH}</span>
+              </div>
+              <textarea
+                id="daily-note-input"
+                className="daily-note-textarea"
+                rows={2}
+                maxLength={MAX_NOTE_LENGTH}
+                placeholder="Add a private note for this day…"
+                value={note}
+                onChange={event => setNote(event.target.value)}
+                onBlur={persistNote}
               />
-            </label>
-          </div>
+              <div className="daily-note-foot">
+                <span className="note-hint"><Lock size={12} aria-hidden="true" /> Stays on this device</span>
+                {noteDirty && (
+                  <button type="button" className="btn-outline daily-note-save" onClick={persistNote}>
+                    Save note
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
 
-          <section className="panel-section">
-            <div className="section-head">
-              <h3>Categories</h3>
-              <button
-                type="button"
-                className="edit-cats-btn"
-                onClick={() => setEditingCategories(true)}
-              >
-                <SlidersHorizontal size={13} /> Edit
-              </button>
-            </div>
-
-            {visibleCategories.length > 0 ? (
-              <div className="cat-cards">
-                {visibleCategories.map(cat => (
-                  <article key={cat.id} className="cat-card">
-                    <div className="cat-card-head">
-                      <strong>{cat.label}</strong>
-                      {cat.hint && <small>{cat.hint}</small>}
-                    </div>
-                    <div className="obs-chips" role="group" aria-label={cat.label}>
-                      {cat.items.map(item => {
-                        const existing = dayObservations.find(obs => obs.kind === item.kind)
-                        if (item.type === 'number') {
-                          const draft = numDrafts[item.kind] ?? (existing?.value != null ? String(existing.value) : '')
-                          return (
-                            <div key={item.kind} className="num-obs-row">
-                              <label htmlFor={'obs-' + item.kind}>{item.label}</label>
-                              <div className="num-obs-controls">
-                                <input
-                                  id={'obs-' + item.kind}
-                                  type="number"
-                                  min={item.min}
-                                  max={item.max}
-                                  step={item.step}
-                                  placeholder={item.placeholder}
-                                  value={draft}
-                                  onChange={event =>
-                                    setNumDrafts(prev => ({ ...prev, [item.kind]: event.target.value }))
-                                  }
-                                />
-                                {item.unit && <span className="num-obs-unit">{item.unit}</span>}
-                                <button
-                                  type="button"
-                                  className="primary-subtle"
-                                  disabled={busy || draft === ''}
-                                  onClick={() => saveNumericObservation(item)}
-                                >
-                                  Save
-                                </button>
-                                {existing && (
-                                  <button
-                                    type="button"
-                                    className="danger-ghost"
-                                    aria-label={'Clear ' + item.label}
-                                    disabled={busy}
-                                    onClick={() => clearNumericObservation(item.kind)}
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
-                                )}
-                              </div>
-                            </div>
-                          )
-                        }
-                        const active = Boolean(existing)
-                        return (
-                          <button
-                            key={item.kind}
-                            type="button"
-                            aria-pressed={active}
-                            className={active ? 'obs-chip active' : 'obs-chip'}
-                            onClick={() => toggleObservation(item.kind)}
-                          >
-                            {active && <Check size={14} />}
-                            <span>{item.label}</span>
-                          </button>
-                        )
+          {!visible.length && <p className="empty-note">No matches. Try another search.</p>}
+          {visible.map(c => {
+            const hasGroups = c.items.some(item => item.group)
+            const sections = hasGroups
+              ? Array.from(
+                  c.items.reduce((map, item) => {
+                    const key = item.group || ''
+                    if (!map.has(key)) map.set(key, [])
+                    map.get(key).push(item)
+                    return map
+                  }, new Map()),
+                )
+              : [['', c.items]]
+            return (
+              <section key={c.id} className={`panel-section cat-group-card cat-${c.id}${focused ? ' is-focused' : ''}`}>
+                {!focused && (
+                  <div className="cat-group-head">
+                    <h3>{c.label}</h3>
+                    {c.hint && <small>{c.hint}</small>}
+                  </div>
+                )}
+                {c.id === 'flow' && <small>Choose one flow level. Spotting and clots can be logged separately.</small>}
+                {sections.map(([groupLabel, groupItems]) => (
+                  <div key={groupLabel || 'default'} className={groupLabel ? 'cat-subgroup' : undefined}>
+                    {groupLabel && <span className="cat-subgroup-label">{groupLabel}</span>}
+                    <div className="obs-chips" role="group" aria-label={groupLabel ? `${c.label}: ${groupLabel}` : c.label}>
+                      {groupItems.map(item => {
+                        const entry = entries.find(o => o.kind === item.kind)
+                        const Icon = ITEM_ICONS[item.kind]
+                        return item.type === 'number'
+                          ? <Measurement key={`${day}:${item.kind}`} item={item} entry={entry} onChange={value => changeEntry(item.kind, value)} />
+                          : <button key={item.kind} type="button" aria-pressed={Boolean(entry)}
+                              className={`obs-chip tinted-chip${entry ? ' active' : ''}`}
+                              onClick={() => changeEntry(item.kind, entry ? null : undefined)}>
+                              {entry
+                                ? <Check size={14} aria-hidden="true" />
+                                : Icon && <Icon size={14} aria-hidden="true" />}
+                              <span>{item.label}</span>
+                            </button>
                       })}
                     </div>
-                  </article>
+                  </div>
                 ))}
-              </div>
-            ) : (
-              <p className="empty-note">
-                {query.trim()
-                  ? `No symptoms matching "${query.trim()}".`
-                  : 'All categories are hidden. Click Edit to enable categories.'}
-              </p>
-            )}
-          </section>
-        </>
+              </section>
+            )
+          })}
+        </div>
       )}
     </Panel>
   )
