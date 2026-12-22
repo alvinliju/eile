@@ -1,0 +1,39 @@
+.settings .card { padding: 0 24px; gap: 0; }
+.setting {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 24px 0;
+}
+.setting + .setting { border-top: 1px solid var(--line); }
+.setting > svg { align-self: start; margin-top: 3px; }
+.setting h2 { font-size: 16px; }
+.setting p, .setting-controls > span, .settings > p {
+  font-size: 14px;
+  color: var(--subtle);
+}
+.setting p { margin-top: 4px; max-width: 60ch; }
+.settings [role="alert"] { color: var(--danger); }
+.setting-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 14px;
+}
+.setting-controls .switch.on { background: var(--ink); }
+.setting-controls .estimate-switch-btn { min-height: 44px; }
+.setting-controls .segmented-item { min-height: 34px; }
+@media (max-width: 900px) {
+  .settings .card { padding: 0 16px; }
+  .setting { grid-template-columns: 20px 1fr; gap: 12px; padding: 20px 0; }
+  .setting-controls { grid-column: 1 / -1; justify-content: start; }
+  .setting-controls > :is(button, .import) { min-height: 42px; padding-inline: 10px; }
+  .setting-controls .segmented { max-width: 100%; }
+  .setting-controls .segmented-item { padding-inline: 7px; }
+}
+@media (max-width: 380px) {
+  .setting-controls .segmented-item { padding-inline: 4px; font-size: 12px; }
+}

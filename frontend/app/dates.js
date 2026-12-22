@@ -75,3 +75,13 @@ export function validate(input, date, days) {
   }
   return rows.filter(p => !days || daysBetween(p.end ?? p.start, date) <= days)
 }
+
+export function offsetDay(day, delta) {
+  const date = new Date(day + 'T00:00:00Z')
+  date.setUTCDate(date.getUTCDate() + delta)
+  return date.toISOString().slice(0, 10)
+}
+
+export function formatDay(day, options = { month: 'short', day: 'numeric' }) {
+  return new Date(day + 'T00:00:00Z').toLocaleDateString('en-US', { ...options, timeZone: 'UTC' })
+}
