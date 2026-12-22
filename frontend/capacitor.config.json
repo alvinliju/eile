@@ -1,0 +1,8 @@
+{
+  "appId": "app.eile.tracker",
+  "appName": "Eile",
+  "webDir": "dist-mobile",
+  "ios": {
+    "contentInset": "never"
+  }
+}
