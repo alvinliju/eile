@@ -2,7 +2,7 @@
 
 A free, open-source, self-hostable period-tracking server and calendar.
 
-No ads, no trackers, no analytics SDKs, no hidden scoring rules. Use it locally in your browser without an account, or run the server to sync periods and observations across devices. Every product rule, API contract, database table, and forecasting calculation is open to read in [SPEC.md](SPEC.md).
+No ads, no trackers, no analytics SDKs, no hidden scoring rules. This release uses only local device storage. The separate sync API remains available for development. Every product rule, API contract, database table, and forecasting calculation is open to read in [SPEC.md](SPEC.md).
 
 ## Run the browser calendar (no server)
 
@@ -40,11 +40,9 @@ KEYCLOAK_DIR=/absolute/path/to/keycloak ./dev/start-keycloak.sh
 # Terminal 2: Journal API (docs at http://127.0.0.1:8000/docs)
 .venv/bin/python -m uvicorn backend.journal:app --host 127.0.0.1 --port 8000
 
-# Terminal 3: Frontend dev server (proxies /api/v1 to :8000)
-npm --prefix frontend run dev
 ```
 
-Open `http://127.0.0.1:5173/app/` and click **Sign in**. Your on-device journal remains separate; in the signed-in **Data** panel you can preview copying local periods into your account.
+The web and mobile clients do not contact the journal API. Existing server records remain separate. Export any older synced journal from a sync-enabled client before switching.
 
 ### Optional: enable account deletion in Keycloak
 

@@ -5,10 +5,16 @@ Eile is a free, open-source, self-hostable period-tracking server and calendar. 
 ## 1. Product Guarantees
 
 - **Open by default.** Source code, API contracts, database schema, and forecasting math are public. No advertising, analytics SDKs, or product telemetry.
-- **Usable with or without an account.** Opening `/app/` works immediately in the browser (`localStorage`, unencrypted in the browser profile). Signing in opens a separate account-backed journal on the server for cross-device sync.
-- **Minimal required input.** A period only requires a `start` date (`YYYY-MM-DD`). An optional `end` date records duration; an omitted `end` never invents extra bleeding days in storage. For an ongoing period touching today, the UI may display clearly labeled dotted continuation rings (using the user's average recorded duration when available, or a 5-day visual guide) that are never persisted.
-- **Honest semantics.** The core quantity is **days between recorded starts**. A missing log and a long cycle produce the same observation. Calendar-based next-period, plausible fertile window, and plausible ovulation estimates are purely informational, clearly labeled as calendar estimates (**not for contraception or diagnosis**), never saved as recorded periods, and can be hidden in Account settings.
-- **Explicit data control.** Users can export portable JSON, import (with full validation and preview), set automatic retention (`0`, `30`, `90`, or `365` days; default `0` / off), erase their journal, or permanently delete their account.
+- **Local-only release.** Today, Calendar, Insights and Settings use unencrypted local storage. No sign-in, automatic account lookup or sharing. The server API below is independent and inactive in these clients. Existing server records are not imported or deleted.
+- **Quick actions.** On the selected day, open the period editor, symptoms, sex or check-in. Check-in preselects existing entries (including an optional local private daily note) and saves only when confirmed. Its sleep and energy choices are exclusive within each pair. Other categories and days are preserved.
+- **Daily log.** A new light, medium or heavy selection replaces the other intensity for that day. Other observations are independent. Removing a period keeps daily logs.
+- **Minimal required input.** A period only requires a `start` date (`YYYY-MM-DD`). An optional `end` date records duration; an omitted `end` never invents extra bleeding days in storage. When backfilling on the period calendar, tapping an unmarked past day pre-selects a draft span using the user's average recorded duration (or 5 days by default, capped at today) with a one-tap **Start date only** option; nothing is saved until confirmed. For an ongoing period touching today, the UI may display a pink continuation arc and dashed calendar markers (using the user's average recorded duration when available, or a 5-day visual guide) that are never persisted.
+- **Honest semantics.** The core quantity is **days between recorded starts**. A missing log and a long cycle produce the same observation. Calendar-based next-period, plausible fertile window, and plausible ovulation estimates are purely informational, clearly labeled as calendar estimates (**not for contraception or diagnosis**), never saved as recorded periods, and can be hidden in Settings.
+- **Explicit data control.** Users can export portable JSON, import (with full validation and preview), set automatic retention (`0`, `30`, `90`, or `365` days; default `0` / off), or erase their journal. Account deletion remains a separate server API.
+
+### Cycle display and appointment summary
+
+The phone layout puts the ring above daily logging. The mode menu controls the same calendar estimates preference as Settings. Dismissing the local backup reminder saves only the preference in `eile.hideBackupTip`. A sample cycle is explicitly labeled and never written. Completed cycles use observed boundaries. The current ring uses a labeled estimate when available, and stops scaling when the estimate passes. Estimated dates disappear when disabled. Today and Insights show non-diagnostic cycle reference cards (`21–35` day cycle, `2–7` day period, `≤7` day variation), recent cycle dot strips, and local-only multi-cycle symptom & mood pattern cards that visually distinguish unlogged gaps from logged days. The printable appointment preview includes up to six recent cycles, a visual cross-cycle timeline with gaps marked, and opt-in toggles for physical symptoms (on by default), moods (off by default), and personal notes (off by default). Missing logs are not symptom-free days. Copy and print use the same selection.
 
 ## 2. Data Model
 
@@ -34,6 +40,7 @@ All dates are civil calendar dates in `YYYY-MM-DD` form.
 ### Browser-Only Storage (`frontend/app/storage.js`)
 
 - `orbit.periods.v1` — JSON array of `{ start, end? }` periods (kept for backward compatibility with earlier local installs).
+- `eile.observations.v1` stores daily observations. `eile.notes.v1` stores optional private daily notes (max 280 chars per day, erased with the journal and excluded from appointment summaries by default). `eile.categories.v1` controls shortcuts and `eile.estimates.v1` controls estimate visibility.
 - `eile.retention.days` — `'0'`, `'30'`, `'90'`, or `'365'`.
 - Writes check the last-read snapshot and reject edits if another tab modified storage.
 
@@ -44,7 +51,7 @@ All endpoints live under `/api/v1`. Responses set `Cache-Control: no-store`. Mut
 | Slice | Endpoints | Contract |
 |---|---|---|
 | Auth & Profile | `GET /auth/login?tz=`, `GET /auth/callback`, `POST /auth/logout`, `GET /me`, `PUT /me/categories` | Completes OIDC flow, sets `HttpOnly` session cookie, returns `{ time_zone, today, retention_days, enabled_categories }`, and persists visible symptom categories. |
-| Catalog | `GET /catalog` | Returns server-defined observation categories (`flow`, `symptoms`, `mood`, `energy`, `digestion`, `sex`, `biometrics`, `contraceptives`, `tests`) with optional numeric bounds/units and default enabled IDs. |
+| Catalog | `GET /catalog` | Returns server-defined observation categories (`flow`, `symptoms`, `mood`, `discharge`, `activity`, `energy`, `digestion`, `sex`, `biometrics`, `contraceptives`, `tests`) with optional numeric bounds/units and default enabled IDs. |
 | Periods | `GET /periods`, `POST /periods`, `PATCH /periods/{id}`, `DELETE /periods/{id}` | Newest-first list. Writes lock the account row and check overlaps (`409`). Edits/deletes require `If-Match: "<revision>"` (`428` missing, `412` stale). |
 | Observations | `GET /observations`, `POST /observations`, `PATCH /observations/{id}`, `DELETE /observations/{id}` | Multiple distinct kinds per day allowed (`409` on duplicate `(day, kind)`). Edits/deletes require `If-Match: "<revision>"`. |
 | Cycle Summary | `GET /insights/cycle` | Server-computed `cycle_day`, `last_start`, `recent_gaps_days`, `average_duration_days`, `duration_sample_size`, `rhythm` (last 6 cycles), and `unlocks` milestones. |
@@ -55,7 +62,7 @@ All endpoints live under `/api/v1`. Responses set `Cache-Control: no-store`. Mut
 
 ## 4. Forecasting & Backtest API (`backend/main.py`)
 
-Runs as a separate local-only FastAPI process for development and evaluation. The React calendar does not call these routes and does not display predictions yet.
+Runs as a separate local-only FastAPI process for development and evaluation. The React calendar does not call these routes and only displays its own calendar estimates.
 
 | Endpoint | Behavior |
 |---|---|
@@ -92,9 +99,9 @@ Runs as a separate local-only FastAPI process for development and evaluation. Th
 
 ### Calendar-Method UI Estimates
 
-When enabled in Account settings (on by default, toggleable anytime), the UI computes transparent calendar estimates in memory without persisting them:
+When enabled in Settings (on by default, toggleable anytime), the UI computes transparent calendar estimates in memory without persisting them:
 
-- **Next period start:** `latest_start + median(last 6 gaps)` (rounding half-days up, matching `backend/engine.py`), or a clearly labeled 28-day default when no gap exists yet.
+- **Next period start:** `latest_start + max(21, median(last 6 gaps))` (rounding half-days up, matching `backend/engine.py`), or a clearly labeled 28-day default when no gap exists yet.
 - **Plausible ovulation day:** `estimated_next_start - 14 days` (or `cycle_end - 13 days` / `next_start - 14 days` for completed cycles ≥ 21 days).
 - **Plausible fertile window:** `ovulation - 5 days` through `ovulation + 1 day`.
 
@@ -103,6 +110,6 @@ When enabled in Account settings (on by default, toggleable anytime), the UI com
 ## 5. Roadmap (Not Built Yet)
 
 1. **Server test suite** — Automated integration tests for `backend/journal.py` covering auth sessions, overlaps (`409`), stale `If-Match` (`412`/`428`), retention cutoffs, import/export, and account deletion races.
-2. **UI polish** — Unified Day panel (periods + observations on one date, observation markers on the calendar, native date inputs, History filters, dedicated Data screen) and splitting `Dialogs.jsx` by workflow.
+2. **Offline reopening** — Verify cold starts with no network and across upgrades.
 3. **Atypical cycle exclusion** — Optional `exclude_following_interval` flag on periods so an unusual cycle stays visible in history without skewing summaries or forecasts.
 4. **Validated ML models & optional context** — Evaluate held-out cycle models and optional health context / reviewed educational cards.

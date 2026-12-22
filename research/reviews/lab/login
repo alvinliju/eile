@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -eu
+umask 077
+export PATH="$HOME/.local/bin:$HOME/.grok/bin:$PATH"
+cd "$HOME/lab"
+mkdir -p ready
+if ! tmux has-session -t =research 2>/dev/null; then
+  tmux new-session -d -s research "python run.py >batch.log 2>&1"
+fi
+signin() {
+  name=$1
+  shift
+  if [[ ! -f ready/$name ]]; then
+    echo "Sign in to $name on this VPS"
+    if "$@"; then touch "ready/$name"; else echo "$name failed. Rerun this script to retry."; fi
+  fi
+}
+signin codex codex login --device-auth
+signin grok grok login --device-auth
+signin agy agy login --no-browser

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -eu
+cd "$HOME/lab"
+for dir in 20*T*Z; do
+  for f in "$dir"/*/status; do
+    if [[ -f "$f" ]]; then printf '%s  %s\n' "${f%/status}" "$(cat "$f")"; fi
+  done
+done
