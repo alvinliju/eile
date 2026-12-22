@@ -1,444 +1,336 @@
-import { useMemo } from 'react'
-import { Activity, CheckCircle2, Droplet, Lock, Plus, Sparkles, Zap } from 'lucide-react'
-import CycleOverview from './CycleOverview.jsx'
-import { daysBetween, periodOn } from './dates.js'
+import { useMemo, useState } from 'react'
+import { AlignJustify, Check, ChevronsDown, ChevronDown, Activity, ChevronLeft, ChevronRight, Droplet, Heart, Moon, Pill, Plus, SlidersHorizontal, Smile, Sparkles, Thermometer, Waves } from 'lucide-react'
+import CycleRing from './CycleRing.jsx'
+import { formatDay, offsetDay, daysBetween } from './dates.js'
+import { computeCycleEstimates, computeCycleInsights, getCycleFertileWindow, getDayState } from './dayIndex.js'
 import { formatObservation } from './catalog.js'
-import {
-  computeCurrentPhase,
-  computeCycleEstimates,
-  computeProjectedContinuationDays,
-  computeUnlockProgress,
-  getCycleFertileWindow,
-  getDayState,
-  getOpenPeriodNudge,
-} from './dayIndex.js'
+import './insights.css'
 
-const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+const duration = days => days === 1 ? '1 day' : days + ' days'
+const icons = { flow: Droplet, symptoms: Activity, mood: Smile, energy: Moon, digestion: Waves,
+  sex: Heart, biometrics: Thermometer, contraceptives: Pill, tests: Sparkles }
 
-function addDays(isoDay, offset) {
-  const d = new Date(isoDay + 'T00:00:00Z')
-  d.setUTCDate(d.getUTCDate() + offset)
-  return d.toISOString().slice(0, 10)
-}
-
-function formatShort(isoDay) {
-  return new Date(isoDay + 'T00:00:00Z').toLocaleDateString('en-US', {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  })
-}
-
-function pointOnCircle(cx, cy, r, angleDeg) {
-  const rad = ((angleDeg - 90) * Math.PI) / 180
-  return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) }
-}
-
-function describeArc(cx, cy, r, startDeg, endDeg) {
-  const start = pointOnCircle(cx, cy, r, startDeg)
-  const end = pointOnCircle(cx, cy, r, endDeg)
-  const largeArc = endDeg - startDeg > 180 ? 1 : 0
-  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`
-}
-
-export default function TodayView({
-  history,
-  dayIndex,
-  showEstimates = true,
-  onSelectDay,
-  onOpenPeriodCalendar,
-  onOpenCheckIn,
-  onOpenCycleHistory,
-  onQuickEndPeriod,
-  onOpenInsights,
-  quickBusy = false,
-}) {
-  const { periods, summary, date } = history
-  const todayState = getDayState(dayIndex, date)
-  const activePeriod = periodOn(periods, date)
-  const nudge = useMemo(() => getOpenPeriodNudge(periods, date), [periods, date])
-  const unlocks = useMemo(() => computeUnlockProgress(periods), [periods])
-  const projected = useMemo(
-    () => computeProjectedContinuationDays(periods, summary, date, { onlyRecent: true }),
-    [periods, summary, date],
-  )
-  const estimates = useMemo(
-    () => (showEstimates ? computeCycleEstimates(periods, date) : null),
-    [showEstimates, periods, date],
-  )
-  const phase = useMemo(
-    () => computeCurrentPhase(periods, todayState.observations, date, showEstimates),
-    [periods, todayState.observations, date, showEstimates],
-  )
-
-  // 7-day strip centered on today (3 days before, today, 3 days after)
-  const weekDays = useMemo(() => {
-    return Array.from({ length: 7 }, (_, i) => {
-      const iso = addDays(date, i - 3)
-      const d = new Date(iso + 'T00:00:00Z')
-      const state = getDayState(dayIndex, iso)
-      const isOvulation = Boolean(estimates && iso === estimates.ovulationDay)
-      const isFertile = Boolean(
-        estimates &&
-          !state.period &&
-          estimates.fertileStart &&
-          iso >= estimates.fertileStart &&
-          iso <= estimates.fertileEnd,
-      )
-      return {
-        iso,
-        num: d.getUTCDate(),
-        letter: DAY_LETTERS[d.getUTCDay()],
-        isToday: iso === date,
-        isFuture: iso > date,
-        logged: state.period !== null,
-        projected: state.period === null && projected.days.has(iso),
-        isOvulation,
-        isFertile,
-        hasObs: state.observations.length > 0,
-      }
-    })
-  }, [date, dayIndex, projected, estimates])
-
-  const cycleDay = periods.length ? daysBetween(periods[0].start, date) + 1 : null
-  const periodDay = activePeriod ? daysBetween(activePeriod.start, date) + 1 : null
-
-  let heroEyebrow = 'Today'
-  let heroTitle = 'Ready when you are'
-  let heroSubtitle = 'Log your last period start to begin tracking your cycle.'
-  let heroTone = ''
-
-  if (activePeriod) {
-    heroEyebrow = 'Recorded period'
-    heroTitle = `Period · Day ${periodDay}`
-    heroSubtitle = activePeriod.end
-      ? `Logged ${formatShort(activePeriod.start)} – ${formatShort(activePeriod.end)}`
-      : `Started ${formatShort(activePeriod.start)} · end date open`
-  } else if (estimates && estimates.daysUntilOvulation === 0) {
-    heroEyebrow = 'Calendar estimate · not contraception'
-    heroTitle = 'Plausible ovulation today'
-    heroSubtitle = `Cycle day ${cycleDay} · fertile window ${formatShort(estimates.fertileStart)} – ${formatShort(estimates.fertileEnd)}`
-    heroTone = 'teal'
-  } else if (estimates && estimates.daysUntilOvulation === 1) {
-    heroEyebrow = 'Calendar estimate · not contraception'
-    heroTitle = 'Plausible ovulation tomorrow'
-    heroSubtitle = `Cycle day ${cycleDay} · fertile window ${formatShort(estimates.fertileStart)} – ${formatShort(estimates.fertileEnd)}`
-    heroTone = 'teal'
-  } else if (estimates && estimates.inFertileWindow) {
-    heroEyebrow = 'Calendar estimate · not contraception'
-    heroTitle = 'Plausible fertile window'
-    heroSubtitle = `Cycle day ${cycleDay} · ovulation est. ${formatShort(estimates.ovulationDay)}`
-    heroTone = 'teal'
-  } else if (estimates && estimates.daysUntilNextPeriod >= 0) {
-    heroEyebrow = estimates.isPersonal ? 'Calendar estimate' : '28-day calendar guide'
-    heroTitle =
-      estimates.daysUntilNextPeriod === 0
-        ? 'Period expected today'
-        : `Next period in ${estimates.daysUntilNextPeriod} ${estimates.daysUntilNextPeriod === 1 ? 'day' : 'days'}`
-    heroSubtitle = `Est. ${formatShort(estimates.nextPeriodStart)} · Cycle day ${cycleDay} · not for contraception`
-  } else if (cycleDay != null) {
-    heroEyebrow = 'Current cycle'
-    heroTitle = `Cycle day ${cycleDay}`
-    heroSubtitle = summary.recent_gaps_days.length
-      ? `Last start ${formatShort(periods[0].start)} · recent gaps ${summary.recent_gaps_days.slice(0, 3).join(', ')}d`
-      : `Last start ${formatShort(periods[0].start)} · log more starts to see cycle gaps`
-  }
-
-  const wheel = useMemo(() => {
-    const total = Math.max(21, phase.typicalLength || 28)
-    const degPerDay = 360 / total
-    const gap = 10
-    const bleedDays = activePeriod
-      ? Math.max(1, periodDay ?? 1)
-      : periods[0]?.end
-        ? daysBetween(periods[0].start, periods[0].end) + 1
-        : Math.min(5, total)
-
-    const pStart = gap / 2
-    const pEnd = Math.min(130, pStart + Math.max(22, bleedDays * degPerDay - gap))
-
-    const fertile =
-      showEstimates && periods.length > 0 ? getCycleFertileWindow(periods[0].start, total) : null
-    const fStart = fertile ? Math.max(pEnd + gap + 12, fertile.fertileStartIdx * degPerDay + gap / 2) : null
-    const fEnd = fertile ? Math.min(360 - gap / 2 - 18, (fertile.fertileEndIdx + 1) * degPerDay - gap / 2) : null
-    const ovPoint = fertile && fStart != null && fEnd != null
-      ? pointOnCircle(150, 150, 114, Math.min(fEnd - 6, Math.max(fStart + 6, (fertile.ovulationIdx + 0.5) * degPerDay)))
-      : null
-
-    const neutralArcs = []
-    if (periods.length === 0) {
-      neutralArcs.push(describeArc(150, 150, 114, 4, 356))
-    } else if (fStart != null && fEnd != null) {
-      if (fStart - pEnd > gap * 2 + 4) {
-        neutralArcs.push(describeArc(150, 150, 114, pEnd + gap, fStart - gap))
-      }
-      if (360 - gap / 2 - fEnd > gap + 4) {
-        neutralArcs.push(describeArc(150, 150, 114, fEnd + gap, 360 - gap / 2))
-      }
-    } else if (360 - gap / 2 - pEnd > gap + 4) {
-      neutralArcs.push(describeArc(150, 150, 114, pEnd + gap, 360 - gap / 2))
-    }
-
-    const todayAngle =
-      phase.cycleDay != null ? ((Math.min(phase.cycleDay, total) - 0.5) / total) * 360 : 0
-    const todayPoint = phase.cycleDay != null ? pointOnCircle(150, 150, 114, todayAngle) : null
-
-    const ticks = Array.from({ length: Math.min(total, 28) }, (_, i) =>
-      pointOnCircle(150, 150, 96, (i / Math.min(total, 28)) * 360),
-    )
-
-    return {
-      periodArc: periods.length > 0 ? describeArc(150, 150, 114, pStart, pEnd) : null,
-      fertileArc: fStart != null && fEnd != null ? describeArc(150, 150, 114, fStart, fEnd) : null,
-      neutralArcs,
-      ovPoint,
-      todayPoint,
-      ticks,
-    }
-  }, [phase.typicalLength, phase.cycleDay, activePeriod, periodDay, periods, showEstimates])
-
-  return (
-    <div className="today-hub">
-      {/* 7-day week strip */}
-      <section className="week-strip" aria-label="This week">
-        {weekDays.map(day => (
-          <button
-            key={day.iso}
-            type="button"
-            disabled={day.isFuture}
-            aria-current={day.isToday ? 'date' : undefined}
-            aria-label={
-              day.iso +
-              (day.logged ? ', period' : '') +
-              (day.projected ? ', estimated continuation, not saved' : '') +
-              (day.isOvulation ? ', plausible ovulation estimate' : day.isFertile ? ', plausible fertile window estimate' : '') +
-              (day.hasObs ? ', observation' : '')
-            }
-            className={[
-              'week-day',
-              day.isToday ? 'is-today' : '',
-              day.logged ? 'is-logged' : '',
-              day.projected ? 'is-projected' : '',
-              day.isOvulation ? 'is-ovulation' : day.isFertile ? 'is-fertile' : '',
-            ].filter(Boolean).join(' ')}
-            onClick={() => onSelectDay(day.iso)}
-          >
-            <span className="week-letter">{day.isToday ? 'TODAY' : day.letter}</span>
-            <span className="week-num">{day.num}</span>
-            <i className={day.hasObs ? 'obs-dot' : 'obs-dot empty'} aria-hidden="true" />
+export function DailyLog({ history, dayIndex, day, logDay, onlyLogged = false }) {
+  const entries = getDayState(dayIndex, day).observations
+  const note = history.notes?.[day]
+  if (onlyLogged && !entries.length && !note) return null
+  return <section className="card daily logged-summary">
+    <div className="section-title">
+      <h2>{day === history.date ? 'Logged today' : 'Logged on ' + formatDay(day)}</h2>
+      <button type="button" onClick={() => logDay('all')}>Edit <ChevronRight size={15}/></button>
+    </div>
+    {entries.length > 0 ? (
+      <div className="logged-tags">
+        {entries.map(o => (
+          <button key={o.kind} type="button" className="tag-obs" onClick={() => logDay('all')}>
+            {formatObservation(o)}
           </button>
         ))}
-      </section>
+      </div>
+    ) : !note && <small>Nothing logged yet. Tap Symptoms, Sex, or Check-in to add entries.</small>}
+    {note && <p className="logged-note">{note}</p>}
+  </section>
+}
 
-      {/* Open period 1-tap check-in nudge */}
-      {nudge && (
-        <aside className="nudge-bar" aria-label="Open period check-in">
-          <span>
-            Period started <strong>{formatShort(nudge.period.start)}</strong> ({nudge.daysSinceStart} days ago) — did it end?
-          </span>
-          <div className="nudge-actions">
-            <button
-              type="button"
-              className="primary-subtle"
-              disabled={quickBusy}
-              onClick={() => onQuickEndPeriod(nudge.period)}
-            >
-              Ended today
-            </button>
-            <button
-              type="button"
-              disabled={quickBusy}
-              onClick={onOpenPeriodCalendar}
-            >
-              Edit dates
-            </button>
-          </div>
-        </aside>
-      )}
+export function DateButton({ date, day, dayIndex, history, setDay, week, projected, band = '' }) {
+  const state = getDayState(dayIndex, date)
+  return <button aria-label={formatDay(date, {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'}) + (state.period ? ', period' : '') + (state.observations.length ? ', daily log' : '') + (projected ? ', estimated' : '')}
+    className={'date-cell ' + band + (state.period ? ' recorded' : '') + (projected ? ' projected' : '')}
+    disabled={date > history.date} aria-pressed={date === day} aria-current={date === history.date ? 'date' : undefined}
+    onClick={() => setDay(date)}>
+    {week && <small>{formatDay(date, { weekday: 'short' })}</small>}
+    <span>{Number(date.slice(-2))}</span>
+    <i className={state.observations.length ? 'logged' : ''}/>
+  </button>
+}
 
-      {/* Clue-inspired detached segmented Cycle Wheel */}
-      <section className={`hero-card phase-${phase.tone}`} aria-label="Cycle wheel, phase, and energy">
-        <div className="cycle-wheel-wrap">
-          <svg viewBox="0 0 300 300" className="cycle-wheel-svg" aria-hidden="true">
-            {wheel.ticks.map((pt, i) => (
-              <circle key={i} cx={pt.x} cy={pt.y} r="1.3" className="wheel-tick" />
-            ))}
-
-            {wheel.neutralArcs.map((d, i) => (
-              <path key={i} d={d} className="wheel-arc-neutral" fill="none" />
-            ))}
-
-            {wheel.periodArc && (
-              <path d={wheel.periodArc} className="wheel-arc-period" fill="none" />
-            )}
-
-            {wheel.fertileArc && (
-              <path d={wheel.fertileArc} className="wheel-arc-fertile" fill="none" />
-            )}
-
-            {wheel.ovPoint && (
-              <g>
-                <circle cx={wheel.ovPoint.x} cy={wheel.ovPoint.y} r="5.5" className="wheel-ov-outer" />
-                <circle cx={wheel.ovPoint.x} cy={wheel.ovPoint.y} r="2.2" className="wheel-ov-inner" />
-              </g>
-            )}
-
-            {wheel.todayPoint && (
-              <g className="wheel-today-marker">
-                <circle cx={wheel.todayPoint.x} cy={wheel.todayPoint.y} r="17" className="wheel-day-circle" />
-                <text x={wheel.todayPoint.x} y={wheel.todayPoint.y - 3} textAnchor="middle" className="wheel-day-kicker">
-                  DAY
-                </text>
-                <text x={wheel.todayPoint.x} y={wheel.todayPoint.y + 9} textAnchor="middle" className="wheel-day-num">
-                  {phase.cycleDay}
-                </text>
-              </g>
-            )}
-          </svg>
-
-          <div className="wheel-core">
-            <span className="phase-day-label">Today, {formatShort(date)}</span>
-            <h2 className="wheel-headline">
-              {activePeriod
-                ? `Period · Day ${periodDay}`
-                : estimates && estimates.daysUntilOvulation === 0
-                  ? 'Ovulation today'
-                  : estimates && estimates.daysUntilOvulation === 1
-                    ? 'Ovulation tomorrow'
-                    : estimates && estimates.inFertileWindow
-                      ? 'Fertile window'
-                      : estimates && estimates.daysUntilNextPeriod > 0
-                        ? `${estimates.daysUntilNextPeriod} ${estimates.daysUntilNextPeriod === 1 ? 'day' : 'days'} left`
-                        : estimates && estimates.daysUntilNextPeriod === 0
-                          ? 'Period today'
-                          : phase.cycleDay != null
-                            ? `Cycle day ${phase.cycleDay}`
-                            : 'Start tracking'}
-            </h2>
-            <span className="wheel-phase-name">{phase.name}</span>
-          </div>
-        </div>
-
-        <div className="wheel-meta-pills">
-          <span className="phase-energy-pill">
-            <Zap size={13} />
-            <span>{phase.energy}</span>
-          </span>
-          {phase.bbt != null && (
-            <span className="phase-bbt-pill">{phase.bbt} °C</span>
-          )}
-        </div>
-
-        <div className="wheel-legend">
-          <span><i className="cycle-dot bleed" /> Period</span>
-          {showEstimates && estimates?.fertileStart && (
-            <span>
-              <i className="cycle-dot ovulation" /> Fertile {formatShort(estimates.fertileStart)}–{formatShort(estimates.fertileEnd)}
-            </span>
-          )}
-          {showEstimates && estimates?.nextPeriodStart && (
-            <span>
-              Next est. <strong>{formatShort(estimates.nextPeriodStart)}</strong>
-            </span>
-          )}
-        </div>
-
-        {showEstimates && periods.length > 0 && (
-          <small className="wheel-disclaimer">Calendar estimates · not for contraception</small>
-        )}
-
-        <div className="quick-actions" role="group" aria-label="Quick actions">
-          <button type="button" className="quick-btn" onClick={onOpenPeriodCalendar}>
-            <span className="quick-circle primary">
-              <Droplet size={20} />
-            </span>
-            <span>Log period</span>
-          </button>
-
-          <button type="button" className="quick-btn" onClick={() => onSelectDay(date)}>
-            <span className="quick-circle">
-              <Plus size={20} />
-            </span>
-            <span>Symptoms</span>
-          </button>
-
-          <button type="button" className="quick-btn" onClick={onOpenCheckIn}>
-            <span className="quick-circle">
-              <Sparkles size={19} />
-            </span>
-            <span>Check-in</span>
-          </button>
-
-          <button type="button" className="quick-btn" onClick={onOpenInsights}>
-            <span className="quick-circle">
-              <Activity size={20} />
-            </span>
-            <span>Insights</span>
-          </button>
-        </div>
-      </section>
-
-      {/* Daily summary cards */}
-      <section className="daily-section" aria-label="Today summary">
-        <div className="daily-head">
-          <h3>My daily summary · Today</h3>
-          <small>{formatShort(date)}</small>
-        </div>
-
-        <div className="daily-grid">
-          <button type="button" className="daily-card" onClick={() => onSelectDay(date)}>
-            <span className="daily-card-label">Logged today</span>
-            {todayState.period || todayState.observations.length > 0 ? (
-              <div className="daily-card-tags">
-                {todayState.period && <span className="tag-period">Period</span>}
-                {todayState.observations.map(o => (
-                  <span key={o.kind} className="tag-obs">
-                    {formatObservation(o)}
-                  </span>
-                ))}
-              </div>
-            ) : (
-              <strong className="daily-card-empty">Nothing logged yet</strong>
-            )}
-            <small>Tap to log symptoms or check-in →</small>
-          </button>
-
-          <button type="button" className="daily-card" onClick={onOpenInsights}>
-            <span className="daily-card-label">Cycle baseline</span>
-            <strong className="daily-card-metric">
-              {summary.recent_gaps_days.length
-                ? `${summary.recent_gaps_days[0]}d last gap`
-                : `${Math.min(unlocks.startsCount, unlocks.startsTarget)} / ${unlocks.startsTarget} starts`}
-            </strong>
-            <small className="daily-card-status">
-              {unlocks.rhythmUnlocked ? <CheckCircle2 size={12} /> : <Lock size={12} />}
-              {unlocks.rhythmUnlocked
-                ? 'Rhythm baseline active'
-                : 'Log 4 starts to unlock rhythm'}
-            </small>
-          </button>
-
-          <button type="button" className="daily-card" onClick={onOpenInsights}>
-            <span className="daily-card-label">Period duration</span>
-            <strong className="daily-card-metric">
-              {summary.duration_sample_size
-                ? `${summary.average_duration_days} days avg`
-                : `${Math.min(unlocks.completedCount, unlocks.completedTarget)} / ${unlocks.completedTarget} ends`}
-            </strong>
-            <small>
-              {summary.duration_sample_size
-                ? `From ${summary.duration_sample_size} completed ${summary.duration_sample_size === 1 ? 'period' : 'periods'}`
-                : 'Add end dates to measure length'}
-            </small>
-          </button>
-        </div>
-      </section>
-
-      <CycleOverview
-        history={history}
-        showEstimates={showEstimates}
-        onOpenCycleHistory={onOpenCycleHistory}
-      />
+function CycleHeader({ history, day, setDay, navigate, showEstimates, toggleEstimates }) {
+  const [hidden, setHidden] = useState(() => {
+    try { return localStorage.getItem('eile.hideBackupTip') === 'yes' }
+    catch { return false }
+  })
+  const [expanded, expand] = useState(false)
+  function dismiss() {
+    setHidden(true)
+    try { localStorage.setItem('eile.hideBackupTip', 'yes') } catch { /* Dismiss for this visit. */ }
+  }
+  return <div className="mobile-date">
+    <div className="cycle-header">
+      <h1>{day === history.date ? 'Your current cycle' : formatDay(day,{weekday:'long',month:'short',day:'numeric'})}</h1>
+      <button aria-label="Open settings" onClick={() => navigate('Settings')}><AlignJustify size={21}/></button>
     </div>
+    {!hidden && <aside className="backup-tip">
+      <strong>Your cycle data stays on this device. Save a copy before switching phones.</strong>
+      <div>
+        <button onClick={dismiss}>Hide this banner</button>
+        <button onClick={() => navigate('Settings')}>Backup options</button>
+      </div>
+    </aside>}
+    <div className="day-controls">
+      <button aria-label="Previous day" onClick={() => setDay(offsetDay(day,-1))}><ChevronLeft size={17}/></button>
+      <button className="mode" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+        <span>Mode: <b>{showEstimates ? 'Period tracking' : 'Log only'}</b><ChevronDown size={14}/></span>
+      </button>
+      <button aria-label="Next day" disabled={day === history.date} onClick={() => setDay(offsetDay(day,1))}><ChevronRight size={17}/></button>
+    </div>
+    {expanded && <div className="mode-options">
+      <button onClick={() => { toggleEstimates(); expand(false) }}>{showEstimates ? 'Hide calendar estimates' : 'Show calendar estimates'}</button>
+      <button onClick={() => navigate('Calendar')}>Choose a date</button>
+    </div>}
+    {day !== history.date && <button className="today-link" onClick={() => setDay(history.date)}>Back to today</button>}
+  </div>
+}
+
+function StatusPill({ status, labels }) {
+  if (!status) return <span className="status-badge neutral">Needs more logs</span>
+  if (status === 'typical' || status === 'regular') {
+    return <span className="status-badge ok"><Check size={12} /> {labels[status]}</span>
+  }
+  return <span className="status-badge warn">{labels[status]}</span>
+}
+
+const PHASE_GUIDES = {
+  menstrual: {
+    title: 'Menstrual phase',
+    tone: 'rose',
+    bullets: [
+      'Lower energy or fatigue is common during the first days of bleeding.',
+      'Cramps, lower-back ache, or headaches often peak early in your flow.',
+      'Warmth, hydration, and lighter movement can feel supportive.',
+    ],
+  },
+  fertile: {
+    title: 'Est. fertile window',
+    tone: 'teal',
+    bullets: [
+      'Cervical fluid may become clearer, stretchy, or more slippery.',
+      'Many people notice steadier energy, sharper focus, or higher drive.',
+      'Brief one-sided pelvic twinges can happen around ovulation.',
+    ],
+  },
+  follicular: {
+    title: 'Follicular phase',
+    tone: 'follicular',
+    bullets: [
+      'Energy and mood often feel steadier or gradually lift after bleeding ends.',
+      'Physical symptoms like cramps and bloating typically ease up.',
+      'Cervical fluid may shift gradually from dry or sticky toward creamy.',
+    ],
+  },
+  luteal: {
+    title: 'Luteal phase',
+    tone: 'luteal',
+    bullets: [
+      'Energy may gradually wind down in the days before your next period.',
+      'Bloating, breast tenderness, cravings, or mood shifts can show up later.',
+      'Sleep can feel lighter; logging symptoms helps reveal your own pattern.',
+    ],
+  },
+}
+
+function getPhaseGuide(periods, dayIndex, day, today, showEstimates) {
+  if (!periods.length) return null
+  const activeIdx = periods.findIndex(p => p.start <= day)
+  if (activeIdx === -1) return null
+
+  const active = periods[activeIdx]
+  const nextNewer = activeIdx > 0 ? periods[activeIdx - 1] : null
+  const cycleDay = daysBetween(active.start, day) + 1
+  const est = activeIdx === 0 ? computeCycleEstimates(periods, today) : null
+  const cycleLength = nextNewer
+    ? daysBetween(active.start, nextNewer.start)
+    : (est?.typicalLength ?? 28)
+  const fertile = getCycleFertileWindow(active.start, cycleLength)
+  const dayState = getDayState(dayIndex, day)
+
+  if (dayState.period) {
+    return { ...PHASE_GUIDES.menstrual, key: 'menstrual', cycleDay, isEstimate: false }
+  }
+  if (showEstimates && fertile && day >= fertile.fertileStart && day <= fertile.fertileEnd) {
+    return { ...PHASE_GUIDES.fertile, key: 'fertile', cycleDay, isEstimate: true }
+  }
+  const pastOvulation = fertile
+    ? day > fertile.ovulationDay
+    : cycleDay > Math.round(cycleLength / 2)
+  if (pastOvulation) {
+    return { ...PHASE_GUIDES.luteal, key: 'luteal', cycleDay, isEstimate: Boolean(showEstimates) }
+  }
+  return { ...PHASE_GUIDES.follicular, key: 'follicular', cycleDay, isEstimate: false }
+}
+
+function PhaseGuideCard({ guide }) {
+  if (!guide) return null
+  return (
+    <section className={'card phase-guide-card ' + guide.tone} aria-label="Cycle phase guide">
+      <div className="phase-guide-head">
+        <div>
+          <span className="phase-guide-eyebrow">Common experiences</span>
+          <h2>{guide.title}</h2>
+        </div>
+        <span className={'phase-guide-pill ' + guide.tone}>
+          {guide.isEstimate ? 'Calendar estimate' : `Day ${guide.cycleDay}`}
+        </span>
+      </div>
+      <ul className="phase-guide-list">
+        {guide.bullets.map((text, i) => (
+          <li key={i}>{text}</li>
+        ))}
+      </ul>
+      <p className="phase-guide-caption">
+        {guide.isEstimate
+          ? 'General calendar guide · Calendar estimate, not for contraception · Not medical advice'
+          : 'General calendar guide · Not medical advice'}
+      </p>
+    </section>
   )
+}
+
+export default function TodayView(props) {
+  const { history, dayIndex, day, setDay, navigate, openCycle, logPeriod, showEstimates, checkIn } = props
+  const { date, periods } = history
+  const start = offsetDay(day, -((new Date(day).getUTCDay()+6)%7))
+  const insights = useMemo(() => computeCycleInsights(periods, date), [periods, date])
+  const phaseGuide = useMemo(
+    () => getPhaseGuide(periods, dayIndex, day, date, showEstimates),
+    [periods, dayIndex, day, date, showEstimates],
+  )
+  const recentRows = insights.historyRows.slice(0, 2)
+  return <>
+    <CycleHeader {...props}/>
+    <div className="page-heading today-title">
+      <h1>{day === date ? 'Today' : formatDay(day,{weekday:'long'})}</h1>
+      <span>{formatDay(day, {month:'long',day:'numeric',year:'numeric'})}</span>
+      {day !== date && <button className="btn-outline" onClick={() => setDay(date)}>Today</button>}
+      <div className="week-arrows">
+        <button className="arrow" aria-label="Previous week" onClick={() => setDay(offsetDay(day,-7))}><ChevronLeft/></button>
+        <button className="arrow" aria-label="Next week" disabled={offsetDay(start,7)>date}
+          onClick={() => setDay(offsetDay(day,7)>date ? date : offsetDay(day,7))}><ChevronRight/></button>
+      </div>
+    </div>
+    <div className="week" role="group" aria-label="Select day">
+      {Array.from({length:7}, (_,i) => <DateButton key={i} {...props} date={offsetDay(start,i)} week/>)}
+    </div>
+    <div className={periods.length > 0 || getDayState(dayIndex, day).observations.length || history.notes?.[day] ? 'dashboard' : 'dashboard single-col'}>
+      <CycleRing key={day} {...props}/>
+      <div className="journal-column" id="daily-log">
+        <button type="button" className="feel-today-pill" onClick={() => checkIn()}>
+          <span className="feel-today-icon" aria-hidden="true">
+            <Smile size={20} />
+          </span>
+          <span className="feel-today-text">How do you feel today?</span>
+          <ChevronRight size={18} className="feel-today-chevron" aria-hidden="true" />
+        </button>
+        <DailyLog {...props} onlyLogged/>
+        {periods.length > 0 && <PhaseGuideCard guide={phaseGuide} />}
+        {periods.length > 0 && (
+          <section className="card overview-card" aria-label="My cycles">
+            <div className="section-title">
+              <h2>My cycles</h2>
+              <button type="button" onClick={() => navigate('Insights')}>View full insights <ChevronRight size={15}/></button>
+            </div>
+            <div className="metric-rows">
+              <div className="metric-row">
+                <div>
+                  <span className="metric-label">Previous cycle length</span>
+                  <strong className="metric-val">
+                    {insights.previousCycleLength ? duration(insights.previousCycleLength.days) : '—'}
+                  </strong>
+                </div>
+                <StatusPill
+                  status={insights.previousCycleLength?.status}
+                  labels={{ typical: 'Typical', outside: 'Outside typical range' }}
+                />
+              </div>
+              <div className="metric-row">
+                <div>
+                  <span className="metric-label">Previous period length</span>
+                  <strong className="metric-val">
+                    {insights.previousPeriodLength ? duration(insights.previousPeriodLength.days) : '—'}
+                  </strong>
+                </div>
+                <StatusPill
+                  status={insights.previousPeriodLength?.status}
+                  labels={{ typical: 'Typical', outside: 'Outside typical range' }}
+                />
+              </div>
+              <div className="metric-row">
+                <div>
+                  <span className="metric-label">Cycle length variation</span>
+                  <strong className="metric-val">
+                    {insights.variation
+                      ? insights.variation.spread === 0
+                        ? 'No variation'
+                        : duration(insights.variation.spread)
+                      : '—'}
+                  </strong>
+                </div>
+                <StatusPill
+                  status={insights.variation?.status}
+                  labels={{ regular: 'Regular', variable: 'Variable' }}
+                />
+              </div>
+            </div>
+            <p className="metric-footnote">
+              Reference ranges (21–35d cycle, 2–7d period) are general guides, not a diagnosis.
+            </p>
+          </section>
+        )}
+      </div>
+    </div>
+    {periods.length > 0 && <div className="today-overview">
+
+      <section className="card overview-card" aria-label="Recent cycles">
+        <div className="section-title">
+          <h2>Recent cycles</h2>
+          <button type="button" onClick={() => navigate('Insights')}>See all <ChevronRight size={15}/></button>
+        </div>
+        <div className="dot-history-list in-modal">
+          {recentRows.map(row => {
+            const shownTotal = Math.min(row.cycleLengthDays, 36)
+            const overflow = row.cycleLengthDays - shownTotal
+            const fertile = showEstimates && !row.isCurrent
+              ? getCycleFertileWindow(row.start, row.cycleLengthDays)
+              : null
+            return (
+              <button
+                key={row.start}
+                type="button"
+                className="dot-history-row"
+                onClick={() => openCycle(row.start)}
+              >
+                <div className="dot-history-top">
+                  <div>
+                    <strong>
+                      {row.isCurrent
+                        ? `Current cycle: ${duration(row.cycleLengthDays)}`
+                        : duration(row.cycleLengthDays)}
+                    </strong>
+                    <small>
+                      {row.isCurrent
+                        ? `Started ${formatDay(row.start)}`
+                        : `${formatDay(row.start)} – ${formatDay(row.cycleEnd)}`}
+                    </small>
+                  </div>
+                  <ChevronRight size={16} className="row-chevron" />
+                </div>
+                <div className="dot-strip" aria-hidden="true">
+                  {Array.from({ length: shownTotal }, (_, i) => {
+                    let cls = 'cycle-dot'
+                    if (i < row.durationDays) cls = 'cycle-dot bleed'
+                    else if (fertile && i === fertile.ovulationIdx) cls = 'cycle-dot ovulation'
+                    else if (fertile && i >= fertile.fertileStartIdx && i <= fertile.fertileEndIdx) cls = 'cycle-dot fertile'
+                    return <i key={i} className={cls} />
+                  })}
+                  {overflow > 0 && <span className="dot-overflow">+{overflow}d</span>}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+        <button type="button" className="btn-outline log-prev-btn" onClick={logPeriod}>
+          <Plus size={15} /> Log previous cycle
+        </button>
+      </section>
+    </div>}
+  </>
 }
