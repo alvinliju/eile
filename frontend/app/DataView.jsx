@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
-import { CalendarDays, Download, HardDrive, TimerReset, Upload, Trash2 } from 'lucide-react'
+import { CalendarDays, Check, Copy, Download, HardDrive, Lock, Mail, MessageSquareHeart, TimerReset, Upload, Trash2 } from 'lucide-react'
 import Panel from './ui/Panel.jsx'
 import SegmentedControl from './ui/SegmentedControl.jsx'
 import ConfirmPanel from './ui/ConfirmPanel.jsx'
 import { applyRetention, download, localJournalFile, save, wipe } from './storage.js'
 import { daysBetween, validate, validateObservations } from './dates.js'
 import './settings.css'
+
+const ENGINEER_EMAIL = 'alvinliju44@gmail.com'
+const FEEDBACK_TOPICS = ['Bug report', 'Feature idea', 'Design feedback', 'Question']
 
 const RETENTION_OPTIONS = [
   { value: 0, label: 'Off' },
@@ -29,12 +32,16 @@ function Setting({ icon: Icon, title, detail, children }) {
   </section>
 }
 
-export default function DataView({ history, showEstimates, onToggleEstimates, onReload }) {
+export default function DataView({ history, showEstimates, onToggleEstimates, onReload, onOpenOnboarding }) {
   const [days, setDays] = useState(history.days)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
   const [pending, setPending] = useState(null)
+  const [topic, setTopic] = useState(FEEDBACK_TOPICS[0])
+  const [feedback, setFeedback] = useState('')
+  const [includeEnv, setIncludeEnv] = useState(false)
+  const [copiedFeedback, setCopiedFeedback] = useState(false)
   const submitting = useRef(false)
   const { periods, observations, date } = history
   useEffect(() => setDays(history.days), [history.days])
@@ -168,6 +175,95 @@ export default function DataView({ history, showEstimates, onToggleEstimates, on
           </button>
         </Setting>
       </div>
+
+      <section className="card feedback-card" aria-label="Write to the engineers">
+        <div className="feedback-head">
+          <span className="feedback-icon" aria-hidden="true"><MessageSquareHeart size={19} /></span>
+          <div>
+            <h2>Write to the engineers</h2>
+            <p>Found a bug, confusing screen, or feature you wish existed? Write straight to the people building Eile.</p>
+          </div>
+        </div>
+
+        <div className="feedback-topics" role="group" aria-label="Feedback topic">
+          {FEEDBACK_TOPICS.map(item => (
+            <button
+              key={item}
+              type="button"
+              aria-pressed={topic === item}
+              className={topic === item ? 'feedback-topic active' : 'feedback-topic'}
+              onClick={() => { setTopic(item); setCopiedFeedback(false) }}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+
+        <textarea
+          className="feedback-textarea"
+          rows={4}
+          maxLength={2000}
+          aria-label="Message to the engineers"
+          placeholder="Tell us what happened or what you'd like to see in Eile…"
+          value={feedback}
+          onChange={e => { setFeedback(e.target.value); setCopiedFeedback(false) }}
+        />
+
+        <label className="feedback-check">
+          <input
+            type="checkbox"
+            checked={includeEnv}
+            onChange={e => setIncludeEnv(e.target.checked)}
+          />
+          <span>Include screen size &amp; browser info (never includes your cycle data)</span>
+        </label>
+
+        <div className="feedback-actions">
+          <a
+            className={`primary feedback-send${!feedback.trim() ? ' is-empty' : ''}`}
+            href={(() => {
+              const subject = `[Eile · ${topic}]`
+              const envBlock = includeEnv
+                ? `\n\n---\nViewport: ${window.innerWidth}x${window.innerHeight}\nBrowser: ${navigator.userAgent}`
+                : ''
+              const body = (feedback.trim() || 'Hi Eile team,\n\n') + envBlock
+              return `mailto:${ENGINEER_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+            })()}
+          >
+            <Mail size={16} /> Send email
+          </a>
+          <button
+            type="button"
+            className="btn-outline"
+            onClick={async () => {
+              const envBlock = includeEnv
+                ? `\n\n---\nViewport: ${window.innerWidth}x${window.innerHeight}\nBrowser: ${navigator.userAgent}`
+                : ''
+              const formatted = `To: ${ENGINEER_EMAIL}\nSubject: [Eile · ${topic}]\n\n${feedback.trim()}${envBlock}`
+              try {
+                await navigator.clipboard.writeText(formatted)
+                setCopiedFeedback(true)
+                setTimeout(() => setCopiedFeedback(false), 2400)
+              } catch {
+                setError(`Copy unavailable — you can email ${ENGINEER_EMAIL} directly.`)
+              }
+            }}
+          >
+            {copiedFeedback ? <Check size={15} /> : <Copy size={15} />}
+            {copiedFeedback ? 'Copied' : 'Copy message'}
+          </button>
+        </div>
+
+        <small className="feedback-privacy">
+          <Lock size={12} aria-hidden="true" />
+          Sends via your own mail app to {ENGINEER_EMAIL}. Your cycle logs and private notes are never attached.
+        </small>
+        {onOpenOnboarding && (
+          <button type="button" className="btn-outline" onClick={onOpenOnboarding}>
+            Read the founder’s note &amp; intro
+          </button>
+        )}
+      </section>
 
       {pending && (
         <Panel title={pending.title} busy={busy} onClose={() => setPending(null)}>
