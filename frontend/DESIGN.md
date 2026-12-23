@@ -4,9 +4,13 @@ Open on Today. Keep the same four destinations on every device, across the heade
 
 ## Visual language
 
-Use system sans, dark ink on warm white, 14–16 px body text and compact 600-weight headings. Align numbers with tabular digits. Space components in 4 px steps. Panels use a hairline edge, 18–22 px corners and restrained shadows. Keep controls simpler than their containers. Use monochrome navigation, a dark primary button and a visible focus ring.
+Use system sans, high-contrast warm ink (`#22201E`) on layered warm-neutral surfaces, 14–16 px body text and tight 700-weight display headings and KPIs (`-0.03em` tracking). Align numbers with tabular digits. Space components in 4 px steps.
 
-Reserve rose for period dates and the cycle illustration. The blank track has no measurements. Scale completed cycles by their recorded boundaries. Use a labeled estimate for the current cycle only when enabled and within the estimated length. Rose spans recorded period days. Pink extends an unfinished period as an estimate. Teal shows the estimated fertile window, with a blue ovulation marker. The outlined badge identifies the selected day. Use small color-coded icons alongside text labels for daily categories. Pair every state with text or shape so color is never the only signal.
+Use a clear three-tier surface hierarchy: `--canvas` (`#F5F4EF`) as the warm-neutral page backdrop behind cards on Calendar, Insights, Settings, and below-the-fold Today cards; `--surface` (`#FFFFFF`) for elevated 20 px cards with soft perceptual shadows (`0 1px 2px` + `0 6px 20px`) and hairline borders (`rgba(55, 53, 51, 0.07)`); and `--paper` (`#FFFEFA`) reserved for Today's top CycleRing canvas.
+
+Unify primary actions as Clue-style full-pill teal CTAs (`#00849E`, `border-radius: 999px`) with subtle elevation and active press feedback, paired with soft borderless secondary pills (`#F2F1EC`), chunky tactile teal switches, and soft-track segmented pills. Keep focus rings visible (`#00849E`).
+
+Reserve rose for period dates and the cycle illustration. The blank track has no measurements. Scale completed cycles by their recorded boundaries. Use a labeled estimate for the current cycle only when enabled and within the estimated length. Rose spans recorded period days. Pink extends an unfinished period as an estimate. Teal shows the estimated fertile window, with a blue ovulation marker. The outlined badge identifies the selected day. Use Clue-style square icon tiles with clear labels for daily tracking categories. Pair every state with text or shape so color is never the only signal.
 
 ## Palette
 
@@ -14,10 +18,13 @@ Reserve rose for period dates and the cycle illustration. The blank track has no
 | --- | --- | --- |
 | Rose | #E43237 | Recorded period and primary period shortcut |
 | Petal | #FF8881 | Projected continuation |
-| Paper | #FFFEFA | Background across the cycle screen and shortcuts |
-| Teal | #00849E | Estimated window and daily log dots |
-| Deep teal | #066A78 | Navigation, day marker and links |
-| Ink | #373533 | Text and line icons on white |
+| Paper | #FFFEFA | Today's top CycleRing canvas |
+| Canvas | #F5F4EF | Warm-neutral page backdrop behind elevated cards |
+| Surface | #FFFFFF | Elevated cards, sheets, and active segmented pills |
+| Teal | #00849E | Primary pill CTAs, active switches, estimated window, and daily log dots |
+| Deep teal | #066A78 | Hover states, navigation accents, day marker, and links |
+| Ink | #22201E | Primary text and line icons |
+| Subtle | #666460 | Secondary labels and captions |
 
 ## Interaction
 

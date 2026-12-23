@@ -42,10 +42,12 @@ export default function Panel({
             </Dialog.Close>
           </header>
 
-          <fieldset className="panel-body" disabled={busy}>
-            {children}
-            {error && <div className="panel-error" role="alert">{error}</div>}
-          </fieldset>
+          <div className="panel-body">
+            <fieldset className="panel-fieldset" disabled={busy}>
+              {children}
+              {error && <div className="panel-error" role="alert">{error}</div>}
+            </fieldset>
+          </div>
 
           {footer && (
             <footer className="panel-footer">

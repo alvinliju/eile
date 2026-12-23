@@ -15,18 +15,20 @@
   gap: 12px;
   padding: 12px 16px;
   border-radius: 999px;
-  background: #fff3eb;
-  border: 1px solid #f7decb;
+  background: #fff1e6;
+  border: 1px solid rgba(242, 132, 59, 0.24);
+  box-shadow: 0 2px 10px rgba(217, 108, 38, 0.1), 0 1px 2px rgba(36, 34, 32, 0.04);
   color: var(--ink);
   text-align: left;
-  transition: background-color 120ms ease, border-color 120ms ease, transform 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease, transform 100ms ease;
 }
 .feel-today-pill:hover:not(:disabled) {
-  background: #ffe8d9;
-  border-color: #f2cbb0;
+  background: #ffe6d4;
+  border-color: rgba(242, 132, 59, 0.38);
+  box-shadow: 0 4px 14px rgba(217, 108, 38, 0.15), 0 1px 3px rgba(36, 34, 32, 0.05);
 }
 .feel-today-pill:active:not(:disabled) {
-  transform: scale(0.995);
+  transform: scale(0.985);
 }
 .feel-today-icon {
   width: 36px;
@@ -37,11 +39,12 @@
   display: inline-grid;
   place-items: center;
   flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(242, 132, 59, 0.3);
 }
 .feel-today-text {
   font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -.01em;
+  font-weight: 650;
+  letter-spacing: -.015em;
   flex: 1;
 }
 .feel-today-chevron {
@@ -52,7 +55,9 @@
 /* Clue-inspired Cycle phase guide card */
 .phase-guide-card {
   gap: 10px;
-  padding: 16px 18px;
+  padding: 18px 20px;
+  background: linear-gradient(155deg, #ffffff 0%, #f5fafb 58%, #fff7f6 100%);
+  border-color: rgba(0, 132, 158, 0.12);
 }
 .phase-guide-head {
   display: flex;
@@ -138,10 +143,10 @@
   background: var(--side);
 }
 .matrix-switch-track {
-  width: 38px;
-  height: 22px;
+  width: 46px;
+  height: 26px;
   border-radius: 999px;
-  background: var(--track);
+  background: #d4d2cc;
   padding: 2px;
   display: inline-flex;
   align-items: center;
@@ -151,15 +156,15 @@
   background: var(--teal);
 }
 .matrix-switch-thumb {
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 1px 3px rgba(55, 53, 51, 0.22);
-  transition: transform 150ms ease;
+  box-shadow: 0 1px 3px rgba(34, 32, 30, 0.22), 0 1px 1px rgba(34, 32, 30, 0.1);
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .matrix-switch.on .matrix-switch-thumb {
-  transform: translateX(16px);
+  transform: translateX(20px);
 }
 
 .dot-history-row.matrix-open {
@@ -281,13 +286,15 @@
 .log-prev-btn {
   width: 100%;
   justify-content: center;
-  font-weight: 550;
+  font-weight: 600;
   color: var(--teal-ink);
-  border-color: var(--line);
+  border-radius: 999px;
+  background: #eef7f9;
+  border-color: transparent;
 }
 .log-prev-btn:hover:not(:disabled) {
-  background: #f0f8f9;
-  border-color: #b7dce2;
+  background: #e0f1f4;
+  border-color: transparent;
 }
 
 .insights-top-grid {
@@ -308,7 +315,7 @@
   align-content: start;
 }
 .insight-stats > div { display: grid; align-content: start; gap: 4px; }
-.insight-stats strong { font-size: 21px; letter-spacing: -.04em; font-weight: 600; }
+.insight-stats strong { font-size: 21px; letter-spacing: -.03em; font-weight: 700; }
 .insight-stats p { font-size: 14px; color: var(--subtle); }
 .insight-charts:empty { display: none; }
 .insight-charts .trend-wrap { max-width: 510px; align-self: center; }
@@ -350,10 +357,10 @@
 }
 
 .pattern-card {
-  border: 1px solid var(--line);
-  border-radius: 14px;
+  border: 1px solid rgba(55, 53, 51, 0.06);
+  border-radius: 16px;
   padding: 16px;
-  background: var(--paper);
+  background: var(--canvas);
   display: grid;
   gap: 14px;
 }
@@ -363,7 +370,7 @@
   gap: 12px;
 }
 .pattern-card-top > div { display: grid; gap: 2px; }
-.pattern-card-top h3 { font-size: 16px; font-weight: 650; }
+.pattern-card-top h3 { font-size: 16px; font-weight: 700; letter-spacing: -0.02em; }
 .pattern-summary {
   font-size: 14px;
   color: var(--ink);
