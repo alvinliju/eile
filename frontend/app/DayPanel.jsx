@@ -43,6 +43,7 @@ import {
   Zap,
 } from 'lucide-react'
 import Panel from './ui/Panel.jsx'
+import SoftIcon, { hasSoftIcon } from './SoftIcons.jsx'
 import { daysBetween, formatDay, offsetDay } from './dates.js'
 import {
   computeCycleEstimates,
@@ -60,8 +61,17 @@ import {
 import './day-panel.css'
 
 const intensity = new Set(['flow_light', 'flow_medium', 'flow_heavy'])
+const TILE_CATEGORIES = new Set(['flow', 'mood', 'symptoms', 'sex'])
+const WARM_MOODS = new Set(['mood_calm', 'mood_happy', 'mood_energetic', 'mood_grateful'])
 const WEEKDAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 const MAX_NOTE_LENGTH = 280
+
+function getTileTone(categoryId, kind) {
+  if (categoryId === 'flow') return 'tile-rose'
+  if (categoryId === 'mood') return WARM_MOODS.has(kind) ? 'tile-amber' : 'tile-plum'
+  if (categoryId === 'symptoms' || categoryId === 'sex') return 'tile-plum'
+  return 'tile-teal'
+}
 
 const QUICK_FEELINGS = [
   { kind: 'mood_calm', label: 'Calm', tone: 'quick-amber', icon: Feather },
@@ -430,7 +440,7 @@ export default function DayPanel({
                       onClick={() => changeEntry(item.kind, active ? null : undefined)}
                     >
                       <span className="quick-feeling-circle" aria-hidden="true">
-                        <Icon size={19} />
+                        {hasSoftIcon(item.kind) ? <SoftIcon kind={item.kind} size={32} /> : <Icon size={19} />}
                         {active && <span className="quick-feeling-badge"><Check size={11} /></span>}
                       </span>
                       <span className="quick-feeling-label">{item.label}</span>
@@ -470,6 +480,7 @@ export default function DayPanel({
 
           {!visible.length && <p className="empty-note">No matches. Try another search.</p>}
           {visible.map(c => {
+            const useTiles = TILE_CATEGORIES.has(c.id)
             const hasGroups = c.items.some(item => item.group)
             const sections = hasGroups
               ? Array.from(
@@ -493,20 +504,55 @@ export default function DayPanel({
                 {sections.map(([groupLabel, groupItems]) => (
                   <div key={groupLabel || 'default'} className={groupLabel ? 'cat-subgroup' : undefined}>
                     {groupLabel && <span className="cat-subgroup-label">{groupLabel}</span>}
-                    <div className="obs-chips" role="group" aria-label={groupLabel ? `${c.label}: ${groupLabel}` : c.label}>
+                    <div
+                      className={useTiles ? 'tile-grid' : 'obs-chips'}
+                      role="group"
+                      aria-label={groupLabel ? `${c.label}: ${groupLabel}` : c.label}
+                    >
                       {groupItems.map(item => {
                         const entry = entries.find(o => o.kind === item.kind)
                         const Icon = ITEM_ICONS[item.kind]
-                        return item.type === 'number'
-                          ? <Measurement key={`${day}:${item.kind}`} item={item} entry={entry} onChange={value => changeEntry(item.kind, value)} />
-                          : <button key={item.kind} type="button" aria-pressed={Boolean(entry)}
-                              className={`obs-chip tinted-chip${entry ? ' active' : ''}`}
-                              onClick={() => changeEntry(item.kind, entry ? null : undefined)}>
-                              {entry
-                                ? <Check size={14} aria-hidden="true" />
-                                : Icon && <Icon size={14} aria-hidden="true" />}
-                              <span>{item.label}</span>
+                        if (item.type === 'number') {
+                          return <Measurement key={`${day}:${item.kind}`} item={item} entry={entry} onChange={value => changeEntry(item.kind, value)} />
+                        }
+                        if (useTiles) {
+                          const tone = getTileTone(c.id, item.kind)
+                          const soft = hasSoftIcon(item.kind)
+                          return (
+                            <button
+                              key={item.kind}
+                              type="button"
+                              aria-pressed={Boolean(entry)}
+                              className={`obs-tile ${tone}${soft ? ' has-soft' : ''}${entry ? ' active' : ''}`}
+                              onClick={() => changeEntry(item.kind, entry ? null : undefined)}
+                            >
+                              <span className="obs-tile-box" aria-hidden="true">
+                                {soft
+                                  ? <SoftIcon kind={item.kind} size={42} />
+                                  : Icon && <Icon size={22} strokeWidth={2.1} />}
+                                {entry && (
+                                  <span className="obs-tile-check">
+                                    <Check size={11} strokeWidth={3} />
+                                  </span>
+                                )}
+                              </span>
+                              <span className="obs-tile-label">{item.label}</span>
                             </button>
+                          )
+                        }
+                        const softChip = hasSoftIcon(item.kind)
+                        return (
+                          <button key={item.kind} type="button" aria-pressed={Boolean(entry)}
+                            className={`obs-chip tinted-chip${entry ? ' active' : ''}`}
+                            onClick={() => changeEntry(item.kind, entry ? null : undefined)}>
+                            {entry
+                              ? <Check size={16} strokeWidth={2.4} aria-hidden="true" />
+                              : softChip
+                                ? <SoftIcon kind={item.kind} size={22} />
+                                : Icon && <Icon size={16} strokeWidth={2} aria-hidden="true" />}
+                            <span>{item.label}</span>
+                          </button>
+                        )
                       })}
                     </div>
                   </div>

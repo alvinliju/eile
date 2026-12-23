@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import './day-panel.css'
 import Panel from './ui/Panel.jsx'
+import SoftIcon, { hasSoftIcon } from './SoftIcons.jsx'
 import { formatDay } from './dates.js'
 import { readNote, saveNote, saveObservations } from './storage.js'
 
@@ -69,10 +70,10 @@ const KIND_ICONS = {
 }
 
 const groups = [
-  { id: 'mood', label: 'Mood', hint: 'Tap any that fit right now', kinds: MOOD_KINDS },
-  { id: 'sleep', label: 'Sleep', kinds: SLEEP_EXCLUSIVE, exclusive: SLEEP_EXCLUSIVE, theme: 'cat-energy' },
-  { id: 'energy', label: 'Energy', kinds: ENERGY_EXCLUSIVE, exclusive: ENERGY_EXCLUSIVE, theme: 'cat-energy' },
-  { id: 'symptoms', label: 'Physical symptoms', kinds: SYMPTOM_KINDS, theme: 'cat-symptoms' },
+  { id: 'mood', label: 'Mood', hint: 'Tap any that fit right now', kinds: MOOD_KINDS, layout: 'tiles' },
+  { id: 'sleep', label: 'Sleep', kinds: SLEEP_EXCLUSIVE, exclusive: SLEEP_EXCLUSIVE, layout: 'pair', pairTone: 'pair-teal' },
+  { id: 'energy', label: 'Energy', kinds: ENERGY_EXCLUSIVE, exclusive: ENERGY_EXCLUSIVE, layout: 'pair', pairTone: 'pair-amber' },
+  { id: 'symptoms', label: 'Physical symptoms', kinds: SYMPTOM_KINDS, layout: 'tiles' },
 ]
 
 const fields = new Set(groups.flatMap(g => g.kinds))
@@ -122,34 +123,71 @@ export default function CheckInModal({ history, day, onClose, onReload }) {
     >
       <div className="daily-editor checkin-editor">
         {groups.map(group => (
-          <section key={group.id} className={`panel-section checkin-section ${group.theme ?? ''}`}>
+          <section key={group.id} className="panel-section checkin-section">
             <div className="checkin-section-head">
               <h3>{group.label}</h3>
               {group.hint && <small>{group.hint}</small>}
             </div>
-            <div className="obs-chips" role="group" aria-label={group.label}>
-              {group.kinds.map(kind => {
-                const active = choices.has(kind)
-                const Icon = KIND_ICONS[kind]
-                const moodTone = group.id === 'mood'
-                  ? (WARM_MOODS.has(kind) ? 'mood-warm' : 'mood-tender')
-                  : ''
-                return (
-                  <button
-                    key={kind}
-                    type="button"
-                    aria-pressed={active}
-                    className={`obs-chip tinted-chip ${moodTone}${active ? ' active' : ''}`}
-                    onClick={() => toggle(kind, group.exclusive)}
-                  >
-                    {active
-                      ? <Check size={14} aria-hidden="true" />
-                      : Icon && <Icon size={14} aria-hidden="true" />}
-                    <span>{labels.get(kind) ?? kind}</span>
-                  </button>
-                )
-              })}
-            </div>
+            {group.layout === 'pair' ? (
+              <div className="pair-grid" role="group" aria-label={group.label}>
+                {group.kinds.map(kind => {
+                  const active = choices.has(kind)
+                  const Icon = KIND_ICONS[kind]
+                  const soft = hasSoftIcon(kind)
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      aria-pressed={active}
+                      className={`pair-card ${group.pairTone}${soft ? ' has-soft' : ''}${active ? ' active' : ''}`}
+                      onClick={() => toggle(kind, group.exclusive)}
+                    >
+                      <span className="pair-card-icon" aria-hidden="true">
+                        {soft ? <SoftIcon kind={kind} size={30} /> : Icon && <Icon size={18} strokeWidth={2.1} />}
+                      </span>
+                      <span className="pair-card-label">{labels.get(kind) ?? kind}</span>
+                      {active && (
+                        <span className="pair-card-check" aria-hidden="true">
+                          <Check size={12} strokeWidth={3} />
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : (
+              <div className="tile-grid" role="group" aria-label={group.label}>
+                {group.kinds.map(kind => {
+                  const active = choices.has(kind)
+                  const Icon = KIND_ICONS[kind]
+                  const tileTone = group.id === 'mood'
+                    ? (WARM_MOODS.has(kind) ? 'tile-amber' : 'tile-plum')
+                    : 'tile-plum'
+                  const soft = hasSoftIcon(kind)
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      aria-pressed={active}
+                      className={`obs-tile ${tileTone}${soft ? ' has-soft' : ''}${active ? ' active' : ''}`}
+                      onClick={() => toggle(kind, group.exclusive)}
+                    >
+                      <span className="obs-tile-box" aria-hidden="true">
+                        {soft
+                          ? <SoftIcon kind={kind} size={42} />
+                          : Icon && <Icon size={22} strokeWidth={2.1} />}
+                        {active && (
+                          <span className="obs-tile-check">
+                            <Check size={11} strokeWidth={3} />
+                          </span>
+                        )}
+                      </span>
+                      <span className="obs-tile-label">{labels.get(kind) ?? kind}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </section>
         ))}
 

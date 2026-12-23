@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { AlignJustify, Check, ChevronsDown, ChevronDown, Activity, ChevronLeft, ChevronRight, Droplet, Heart, Moon, Pill, Plus, SlidersHorizontal, Smile, Sparkles, Thermometer, Waves } from 'lucide-react'
 import CycleRing from './CycleRing.jsx'
+import SoftIcon from './SoftIcons.jsx'
 import { formatDay, offsetDay, daysBetween } from './dates.js'
 import { computeCycleEstimates, computeCycleInsights, getCycleFertileWindow, getDayState } from './dayIndex.js'
 import { formatObservation } from './catalog.js'
@@ -215,7 +216,7 @@ export default function TodayView(props) {
       <div className="journal-column" id="daily-log">
         <button type="button" className="feel-today-pill" onClick={() => checkIn()}>
           <span className="feel-today-icon" aria-hidden="true">
-            <Smile size={20} />
+            <SoftIcon kind="mood_happy" size={30} />
           </span>
           <span className="feel-today-text">How do you feel today?</span>
           <ChevronRight size={18} className="feel-today-chevron" aria-hidden="true" />
