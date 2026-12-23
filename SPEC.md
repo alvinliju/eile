@@ -40,7 +40,7 @@ All dates are civil calendar dates in `YYYY-MM-DD` form.
 ### Browser-Only Storage (`frontend/app/storage.js`)
 
 - `orbit.periods.v1` — JSON array of `{ start, end? }` periods (kept for backward compatibility with earlier local installs).
-- `eile.observations.v1` stores daily observations. `eile.notes.v1` stores optional private daily notes (max 280 chars per day, erased with the journal and excluded from appointment summaries by default). `eile.categories.v1` controls shortcuts and `eile.estimates.v1` controls estimate visibility.
+- `eile.observations.v1` stores daily observations. `eile.notes.v1` stores optional private daily notes (max 280 chars per day, erased with the journal and excluded from appointment summaries by default). `eile.categories.v1` controls shortcuts, `eile.estimates.v1` controls estimate visibility, and `eile.onboarded.v1` records whether the optional first-run intro and founder's note were completed.
 - `eile.retention.days` — `'0'`, `'30'`, `'90'`, or `'365'`.
 - Writes check the last-read snapshot and reject edits if another tab modified storage.
 

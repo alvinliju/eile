@@ -12,7 +12,17 @@ import './style.css'
 const DayPanel = lazy(() => import('./DayPanel.jsx'))
 const CheckInModal = lazy(() => import('./CheckInModal.jsx'))
 const CycleHistoryModal = lazy(() => import('./CycleHistoryModal.jsx'))
+const Onboarding = lazy(() => import('./Onboarding.jsx'))
 const tabs = { Today: Sun, Calendar: CalendarDays, Insights: ChartNoAxesColumn, Settings: Settings2 }
+
+function needsOnboarding(history) {
+  if (history.periods.length > 0 || history.observations.length > 0) return false
+  try {
+    return localStorage.getItem('eile.onboarded.v1') !== 'yes'
+  } catch {
+    return false
+  }
+}
 
 function App() {
   const [history, setHistory] = useState(readHistory)
@@ -20,6 +30,7 @@ function App() {
   const [selected, select] = useState(null)
   const [dialog, open] = useState(null)
   const [editingPeriods, setEditingPeriods] = useState(null)
+  const [showOnboarding, setShowOnboarding] = useState(() => needsOnboarding(readHistory()))
   const [showEstimates, setEstimates] = useState(readShowEstimates)
   const [error, setError] = useState('')
   const dayIndex = useMemo(() => buildDayIndex(history.periods, history.observations), [history])
@@ -131,10 +142,16 @@ function App() {
         {tab === 'Settings' && <>
           <h1>Settings</h1>
           <DataView history={history} onReload={reload} showEstimates={showEstimates}
-            onToggleEstimates={shared.toggleEstimates} />
+            onToggleEstimates={shared.toggleEstimates}
+            onOpenOnboarding={() => setShowOnboarding(true)} />
         </>}
       </main>
       <Suspense fallback={<span role="status">Opening…</span>}>
+        {showOnboarding && <Onboarding history={history} onComplete={() => {
+          reload()
+          setEstimates(readShowEstimates())
+          setShowOnboarding(false)
+        }} />}
         {dialog?.type === 'check-in' && <CheckInModal day={day} history={history} onClose={close} onReload={reload}/>}
         {dialog?.type === 'daily' && <DayPanel history={history} day={day} dayIndex={dayIndex}
           category={dialog.category} showEstimates={showEstimates} onSelectDay={setDay}
