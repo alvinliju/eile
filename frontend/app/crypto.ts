@@ -5,6 +5,7 @@ const IV_BYTES = 12
 const KEY_BYTES = 32
 const SALT_BYTES = 16
 const PBKDF2_ITERATIONS = 600_000
+const AUTH_PBKDF2_ITERATIONS = 300_000
 const PASSPHRASE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
 export interface EncryptedPayload {
@@ -77,6 +78,41 @@ export function generateSalt(): string {
   ensureSubtle()
   const bytes = globalThis.crypto.getRandomValues(new Uint8Array(SALT_BYTES))
   return bytesToBase64Url(bytes)
+}
+
+/**
+ * Derive a 256-bit base64url auth verifier from email and password using
+ * PBKDF2-HMAC-SHA256 (300,000 iterations) with a deterministic domain-separated
+ * salt ("eile-auth-v1:" + normalized email). The raw password never leaves the device.
+ */
+export async function deriveAuthHash(email: string, password: string): Promise<string> {
+  const subtle = ensureSubtle()
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : ''
+  if (!normalizedEmail) {
+    throw new Error('Enter a valid email address.')
+  }
+  if (typeof password !== 'string' || !password.length) {
+    throw new Error('Enter a password.')
+  }
+  const salt = new TextEncoder().encode(`eile-auth-v1:${normalizedEmail}`)
+  const keyMaterial = await subtle.importKey(
+    'raw',
+    new TextEncoder().encode(password),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  )
+  const bits = await subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt,
+      iterations: AUTH_PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    KEY_BYTES * 8,
+  )
+  return bytesToBase64Url(new Uint8Array(bits))
 }
 
 /**

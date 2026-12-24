@@ -1,5 +1,5 @@
 import { apiUrl } from './apiBase'
-import { decryptJson, deriveVaultKey, encryptJson, generateSalt } from './crypto'
+import { decryptJson, deriveAuthHash, deriveVaultKey, encryptJson, generateSalt } from './crypto'
 import { today, validDate } from './dates'
 import { clearPartnerShare, readPartnerShare, savePartnerShare } from './partnerShare'
 import { readHistory, readShowEstimates, writeLocalVaultData } from './storage'
@@ -50,6 +50,8 @@ export interface VerifyCodeResponse {
   has_vault: boolean
   vault_revision: number
 }
+
+export type AuthResponse = VerifyCodeResponse
 
 export interface SyncDevice {
   id: string
@@ -472,6 +474,68 @@ export function defaultDeviceLabel(): string {
   return 'Web browser'
 }
 
+export async function registerWithPassword(
+  email: string,
+  password: string,
+  deviceLabel = defaultDeviceLabel(),
+): Promise<VaultSyncState> {
+  const cleanedEmail = email.trim().toLowerCase()
+  const auth_hash = await deriveAuthHash(cleanedEmail, password)
+  const response = await apiRequest('/api/v1/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: cleanedEmail,
+      auth_hash,
+      device_label: deviceLabel,
+    }),
+  })
+  if (response.status === 409) {
+    throw new Error('An account with this email already exists. Try signing in instead.')
+  }
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response, 'Could not create your account right now.'))
+  }
+  const res = (await response.json()) as AuthResponse
+  return initializeVault(res.session_token, res.user.email, res.user.plan, password)
+}
+
+export async function loginWithPassword(
+  email: string,
+  password: string,
+  deviceLabel = defaultDeviceLabel(),
+): Promise<{ state: VaultSyncState; mergedLocal: boolean; initializedNew: boolean }> {
+  const cleanedEmail = email.trim().toLowerCase()
+  const auth_hash = await deriveAuthHash(cleanedEmail, password)
+  const response = await apiRequest('/api/v1/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      email: cleanedEmail,
+      auth_hash,
+      device_label: deviceLabel,
+    }),
+  })
+  if (response.status === 401) {
+    throw new Error('Incorrect email or password. Please check and try again.')
+  }
+  if (!response.ok) {
+    throw new Error(await extractErrorMessage(response, 'Could not sign in right now.'))
+  }
+  const res = (await response.json()) as AuthResponse
+  if (res.has_vault) {
+    const { state, mergedLocal } = await unlockAndPullVault(
+      res.session_token,
+      res.user.email,
+      res.user.plan,
+      password,
+    )
+    return { state, mergedLocal, initializedNew: false }
+  }
+  const state = await initializeVault(res.session_token, res.user.email, res.user.plan, password)
+  return { state, mergedLocal: false, initializedNew: true }
+}
+
 export async function requestLoginCode(email: string): Promise<RequestCodeResponse> {
   const cleaned = email.trim().toLowerCase()
   const response = await apiRequest('/api/v1/auth/request-code', {
@@ -585,7 +649,7 @@ export async function initializeVault(
     throw new Error('A cloud backup already exists for this account. Sign in again to unlock it.')
   }
   if (response.status === 401) {
-    throw new Error('Session expired. Request a new sign-in code.')
+    throw new Error('Session expired. Sign in again to continue.')
   }
   if (!response.ok) {
     throw new Error(await extractErrorMessage(response, 'Could not set up your cloud backup.'))
@@ -620,7 +684,7 @@ export async function unlockAndPullVault(
   })
 
   if (getResp.status === 401) {
-    throw new Error('Session expired. Request a new sign-in code.')
+    throw new Error('Session expired. Sign in again to continue.')
   }
   if (getResp.status === 404) {
     throw new Error('No cloud backup found for this account yet.')
