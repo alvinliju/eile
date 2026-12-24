@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   ChartNoAxesColumn,
@@ -21,7 +21,13 @@ import {
   type ReadHistoryResult,
 } from './storage'
 import { buildDayIndex } from './dayIndex'
-import { parsePartnerHash, schedulePartnerSync } from './partnerShare'
+import { parsePartnerHash, PARTNER_SHARE_EVENT, schedulePartnerSync } from './partnerShare'
+import {
+  pullVaultUpdate,
+  pushVaultUpdate,
+  readVaultSyncState,
+  VAULT_SYNC_EVENT,
+} from './vaultSync'
 import type { HistoryState, TabName } from './types'
 import './style.css'
 
@@ -78,15 +84,35 @@ function App() {
   const [partnerLink, setPartnerLink] = useState<PartnerLink | null>(() =>
     parsePartnerHash(window.location.hash),
   )
+  const [vaultSynced, setVaultSynced] = useState<boolean>(() => Boolean(readVaultSyncState()))
   const [error, setError] = useState('')
+  const skipNextPushRef = useRef(false)
+  const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pullInFlightRef = useRef(false)
   const dayIndex = useMemo(
     () => (isHistoryError(history) ? new Map() : buildDayIndex(history.periods, history.observations)),
     [history],
   )
+  const localSyncFingerprint = useMemo(() => {
+    if (isHistoryError(history)) return ''
+    return JSON.stringify({
+      s: history.snapshot,
+      o: history.obsSnapshot,
+      n: history.notes,
+      c: history.enabledCategories,
+      d: history.days,
+      e: showEstimates,
+    })
+  }, [history, showEstimates])
+  const lastFingerprintRef = useRef(localSyncFingerprint)
   const currentDate = isHistoryError(history) ? '' : history.date
   const day = selected ?? currentDate
   const setDay = (value: string) => select(value === currentDate ? null : value)
-  const reload = () => setHistory(readHistory())
+  const reload = useCallback((fromSync = false) => {
+    if (fromSync) skipNextPushRef.current = true
+    setHistory(readHistory())
+    setEstimates(readShowEstimates())
+  }, [])
   const close = () => open(null)
   const navigate = (name: TabName) => {
     setEditingPeriods(null)
@@ -140,6 +166,101 @@ function App() {
     if (partnerLink || isHistoryError(history)) return
     schedulePartnerSync(history, showEstimates)
   }, [history, showEstimates, partnerLink])
+
+  // Keep vault sync sign-in status up to date across tabs and actions.
+  useEffect(() => {
+    function syncAuthStatus() {
+      setVaultSynced(Boolean(readVaultSyncState()))
+    }
+    window.addEventListener(VAULT_SYNC_EVENT, syncAuthStatus)
+    window.addEventListener('storage', syncAuthStatus)
+    return () => {
+      window.removeEventListener(VAULT_SYNC_EVENT, syncAuthStatus)
+      window.removeEventListener('storage', syncAuthStatus)
+    }
+  }, [])
+
+  const scheduleVaultPush = useCallback(() => {
+    if (!readVaultSyncState()) return
+    if (pushTimerRef.current) clearTimeout(pushTimerRef.current)
+    pushTimerRef.current = setTimeout(async () => {
+      pushTimerRef.current = null
+      if (!readVaultSyncState()) return
+      try {
+        const res = await pushVaultUpdate()
+        if (res.synced && res.mergedRemote) {
+          reload(true)
+        }
+      } catch {
+        // Stay silent in background; user can inspect status or retry in Settings.
+      }
+    }, 1500)
+  }, [reload])
+
+  // Debounced auto-push whenever local journal data or settings change while signed in.
+  useEffect(() => {
+    const prev = lastFingerprintRef.current
+    lastFingerprintRef.current = localSyncFingerprint
+    if (!prev || prev === localSyncFingerprint) return
+    if (partnerLink || !vaultSynced || !localSyncFingerprint) return
+    if (skipNextPushRef.current) {
+      skipNextPushRef.current = false
+      return
+    }
+    scheduleVaultPush()
+  }, [localSyncFingerprint, vaultSynced, partnerLink, scheduleVaultPush])
+
+  // Also push when Partner Connect link is created, updated, or revoked.
+  useEffect(() => {
+    if (partnerLink || !vaultSynced) return
+    function onPartnerChange() {
+      scheduleVaultPush()
+    }
+    window.addEventListener(PARTNER_SHARE_EVENT, onPartnerChange)
+    return () => {
+      window.removeEventListener(PARTNER_SHARE_EVENT, onPartnerChange)
+    }
+  }, [partnerLink, vaultSynced, scheduleVaultPush])
+
+  useEffect(() => {
+    return () => {
+      if (pushTimerRef.current) clearTimeout(pushTimerRef.current)
+    }
+  }, [])
+
+  // Auto-pull remote vault updates on mount, tab focus, and every 30s while signed in.
+  useEffect(() => {
+    if (partnerLink || !vaultSynced) return
+    let active = true
+
+    async function runPull() {
+      if (!active || pullInFlightRef.current || !readVaultSyncState()) return
+      pullInFlightRef.current = true
+      try {
+        const res = await pullVaultUpdate()
+        if (active && 'updated' in res && res.updated) {
+          reload(true)
+        }
+      } catch {
+        // Stay silent in background.
+      } finally {
+        pullInFlightRef.current = false
+      }
+    }
+
+    function onVisibility() {
+      if (!document.hidden) runPull()
+    }
+
+    runPull()
+    const interval = setInterval(runPull, 30_000)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      active = false
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [partnerLink, vaultSynced, reload])
 
   if (partnerLink) {
     return (
@@ -210,7 +331,7 @@ function App() {
             ))}
           </nav>
           <button className="local" onClick={() => navigate('Settings')}>
-            <LockKeyhole size={14} />On this device
+            <LockKeyhole size={14} />{vaultSynced ? 'Encrypted sync' : 'On this device'}
           </button>
         </div>
       </header>

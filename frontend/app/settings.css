@@ -611,3 +611,115 @@
 .pw-dot.teal { background: var(--teal); }
 .pw-dot.ovulation { background: #74d4e3; box-shadow: inset 0 0 0 2px var(--teal-ink); }
 .pw-dot.pms { background: #b495d6; }
+
+/* Encrypted Sync card in Settings */
+.settings .vault-sync-card {
+  padding: 22px 24px;
+  gap: 16px;
+}
+.vault-beta-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #f2f1ec;
+  color: var(--subtle);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.vault-flow {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(55, 53, 51, 0.08);
+}
+.vault-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.vault-step-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.vault-step-head strong {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.vault-hint {
+  font-size: 13px;
+  color: var(--subtle);
+  line-height: 1.45;
+}
+.vault-field {
+  display: flex;
+  flex-direction: column;
+}
+.vault-input {
+  width: 100%;
+  max-width: 420px;
+  padding: 10px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14.5px;
+}
+.vault-input:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+  background: #fff;
+}
+.vault-code-input {
+  max-width: 180px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  letter-spacing: 0.14em;
+  font-weight: 600;
+}
+.vault-mono-input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 13.5px;
+}
+.vault-dev-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--teal-ink);
+}
+.vault-dev-hint code {
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: #e6f5f8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 650;
+}
+.vault-passphrase-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.vault-account-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 14px;
+}
+.vault-account-email {
+  font-size: 14.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+.vault-account-time {
+  font-size: 12.5px;
+  color: var(--subtle);
+}
+@media (max-width: 900px) {
+  .settings .vault-sync-card { padding: 18px; }
+}

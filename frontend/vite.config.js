@@ -18,6 +18,18 @@ export default defineConfig(
         plugins: [react()],
         server: {
           proxy: {
+            '/api/v1/auth': {
+              target: 'http://127.0.0.1:8081',
+              changeOrigin: true,
+            },
+            '/api/v1/vault': {
+              target: 'http://127.0.0.1:8081',
+              changeOrigin: true,
+            },
+            '/api/v1/account': {
+              target: 'http://127.0.0.1:8081',
+              changeOrigin: true,
+            },
             '/api/v1/blobs': {
               target: 'http://127.0.0.1:8081',
               changeOrigin: true,

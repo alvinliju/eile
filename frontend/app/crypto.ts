@@ -3,6 +3,9 @@
 
 const IV_BYTES = 12
 const KEY_BYTES = 32
+const SALT_BYTES = 16
+const PBKDF2_ITERATIONS = 600_000
+const PASSPHRASE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
 export interface EncryptedPayload {
   ciphertext: string
@@ -65,6 +68,63 @@ export async function generateShareKey(): Promise<string> {
   )
   const raw = await subtle.exportKey('raw', key)
   return bytesToBase64Url(new Uint8Array(raw))
+}
+
+/**
+ * Generate a random 16-byte KDF salt encoded as base64url.
+ */
+export function generateSalt(): string {
+  ensureSubtle()
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(SALT_BYTES))
+  return bytesToBase64Url(bytes)
+}
+
+/**
+ * Derive a 256-bit AES-GCM vault key from a user passphrase and base64url salt
+ * using PBKDF2-HMAC-SHA256 (600,000 iterations), returned as base64url.
+ */
+export async function deriveVaultKey(passphrase: string, saltB64: string): Promise<string> {
+  const subtle = ensureSubtle()
+  if (typeof passphrase !== 'string' || !passphrase.length) {
+    throw new Error('Enter a sync passphrase.')
+  }
+  const salt = base64UrlToBytes(saltB64)
+  const keyMaterial = await subtle.importKey(
+    'raw',
+    new TextEncoder().encode(passphrase),
+    'PBKDF2',
+    false,
+    ['deriveBits'],
+  )
+  const bits = await subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt,
+      iterations: PBKDF2_ITERATIONS,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    KEY_BYTES * 8,
+  )
+  return bytesToBase64Url(new Uint8Array(bits))
+}
+
+/**
+ * Generate a human-readable recovery passphrase:
+ * 4 groups of 5 uppercase alphanumeric chars excluding confusing chars (0, O, 1, I).
+ */
+export function generateRecoveryPassphrase(): string {
+  ensureSubtle()
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(20))
+  const groups: string[] = []
+  for (let g = 0; g < 4; g++) {
+    let group = ''
+    for (let i = 0; i < 5; i++) {
+      group += PASSPHRASE_ALPHABET[bytes[g * 5 + i] & 31]
+    }
+    groups.push(group)
+  }
+  return groups.join('-')
 }
 
 /**

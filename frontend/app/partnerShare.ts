@@ -67,15 +67,23 @@ export function readPartnerShare(): PartnerShareRecord | null {
   }
 }
 
-export function savePartnerShare(record: PartnerShareRecord): void {
+export const PARTNER_SHARE_EVENT = 'eile:partner-share-change'
+
+export function savePartnerShare(record: PartnerShareRecord, notify = true): void {
   localStorage.setItem(PARTNER_SHARE_STORAGE_KEY, JSON.stringify(record))
+  if (notify && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(PARTNER_SHARE_EVENT))
+  }
 }
 
-export function clearPartnerShare(): void {
+export function clearPartnerShare(notify = true): void {
   try {
     localStorage.removeItem(PARTNER_SHARE_STORAGE_KEY)
   } catch {
     // Ignore storage removal errors.
+  }
+  if (notify && typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(PARTNER_SHARE_EVENT))
   }
 }
 

@@ -227,6 +227,43 @@ export function wipe(history: Pick<LocalHistory, 'snapshot' | 'obsSnapshot' | 'd
   return true
 }
 
+export interface LocalVaultData {
+  periods: Period[]
+  observations: Observation[]
+  notes: Record<string, string>
+  enabledCategories?: string[]
+  showEstimates?: boolean
+  retentionDays?: number
+}
+
+/**
+ * Atomically replace local journal data and settings from an applied encrypted vault snapshot.
+ */
+export function writeLocalVaultData(data: LocalVaultData): void {
+  const now = today()
+  const retentionDays =
+    typeof data.retentionDays === 'number' && [0, 30, 90, 365].includes(data.retentionDays)
+      ? data.retentionDays
+      : Number(localStorage.getItem(daysKey) ?? '0')
+  const safeDays = [0, 30, 90, 365].includes(retentionDays) ? retentionDays : 0
+
+  const safePeriods = validate(data.periods, now, safeDays)
+  const safeObservations = validateObservations(data.observations, now, safeDays)
+  const safeNotes = sanitizeNotes(data.notes, now, safeDays)
+
+  localStorage.setItem(daysKey, String(safeDays))
+  localStorage.setItem(recordsKey, JSON.stringify(safePeriods))
+  localStorage.setItem(observationsKey, JSON.stringify(safeObservations))
+  writeAllNotes(safeNotes)
+
+  if (Array.isArray(data.enabledCategories)) {
+    saveLocalCategories(data.enabledCategories)
+  }
+  if (typeof data.showEstimates === 'boolean') {
+    saveShowEstimates(data.showEstimates)
+  }
+}
+
 export function localJournalFile(): LocalJournalExport | Period[] {
   const periods: Period[] = JSON.parse(localStorage.getItem(recordsKey) ?? '[]')
   const observations: Observation[] = JSON.parse(localStorage.getItem(observationsKey) ?? '[]')

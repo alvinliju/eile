@@ -17,6 +17,7 @@ import Panel from './ui/Panel'
 import SegmentedControl from './ui/SegmentedControl'
 import ConfirmPanel from './ui/ConfirmPanel'
 import PartnerConnectCard from './PartnerConnectCard'
+import VaultSyncCard from './VaultSyncCard'
 import { applyRetention, download, localJournalFile, save, wipe, type LocalHistory } from './storage'
 import { daysBetween, validate, validateObservations } from './dates'
 import type { HistoryState, Observation, Period } from './types'
@@ -53,7 +54,7 @@ export interface DataViewProps {
   history: HistoryState
   showEstimates: boolean
   onToggleEstimates: () => void
-  onReload: () => void
+  onReload: (fromSync?: boolean) => void
   onOpenOnboarding?: () => void
 }
 
@@ -213,53 +214,7 @@ export default function DataView({
         </Setting>
       </div>
 
-      <div className="card">
-        <Setting
-          icon={Download}
-          title="Export and import"
-          detail="Save a backup or replace your journal from a file. Keep exported JSON files private."
-        >
-          <button
-            type="button"
-            className="btn-outline"
-            disabled={busy}
-            onClick={() =>
-              attempt(() => {
-                download(localJournalFile())
-                setNote('Export started. Check your downloads for eile.json.')
-              })
-            }
-          >
-            <Download size={15} /> Export JSON
-          </button>
-          <label className="btn-outline import">
-            <Upload size={15} /> Import JSON
-            <input type="file" accept=".json,application/json" disabled={busy} onChange={handleImportFile} />
-          </label>
-        </Setting>
-        <Setting
-          icon={TimerReset}
-          title="Auto-delete"
-          detail="Remove older entries based on their last recorded day. Eile checks when you open or resume the app and at midnight while open."
-        >
-          <SegmentedControl label="Retention window" value={days} onChange={setDays} options={RETENTION_OPTIONS} />
-          {days !== history.days && (
-            <button type="button" className="primary" disabled={busy} onClick={handleRetention}>
-              {days ? 'Preview' : 'Turn off'}
-            </button>
-          )}
-        </Setting>
-        <Setting icon={Trash2} title="Erase journal" detail="Review your periods and daily logs before deleting them.">
-          <button
-            type="button"
-            className="danger-outline"
-            disabled={busy || (!periods.length && !observations.length)}
-            onClick={handleEraseJournal}
-          >
-            Erase journal
-          </button>
-        </Setting>
-      </div>
+      <VaultSyncCard onReload={onReload} />
 
       <PartnerConnectCard history={history} showEstimates={showEstimates} />
 
@@ -332,7 +287,7 @@ export default function DataView({
                 setCopiedFeedback(true)
                 setTimeout(() => setCopiedFeedback(false), 2400)
               } catch {
-                setError(`Copy unavailable — you can email ${ENGINEER_EMAIL} directly.`)
+                setError(`Copy unavailable. You can email ${ENGINEER_EMAIL} directly.`)
               }
             }}
           >
@@ -351,6 +306,54 @@ export default function DataView({
           </button>
         )}
       </section>
+
+      <div className="card">
+        <Setting
+          icon={Download}
+          title="Export and import"
+          detail="Save a backup or replace your journal from a file. Keep exported JSON files private."
+        >
+          <button
+            type="button"
+            className="btn-outline"
+            disabled={busy}
+            onClick={() =>
+              attempt(() => {
+                download(localJournalFile())
+                setNote('Export started. Check your downloads for eile.json.')
+              })
+            }
+          >
+            <Download size={15} /> Export JSON
+          </button>
+          <label className="btn-outline import">
+            <Upload size={15} /> Import JSON
+            <input type="file" accept=".json,application/json" disabled={busy} onChange={handleImportFile} />
+          </label>
+        </Setting>
+        <Setting
+          icon={TimerReset}
+          title="Auto-delete"
+          detail="Remove older entries based on their last recorded day. Eile checks when you open or resume the app and at midnight while open."
+        >
+          <SegmentedControl label="Retention window" value={days} onChange={setDays} options={RETENTION_OPTIONS} />
+          {days !== history.days && (
+            <button type="button" className="primary" disabled={busy} onClick={handleRetention}>
+              {days ? 'Preview' : 'Turn off'}
+            </button>
+          )}
+        </Setting>
+        <Setting icon={Trash2} title="Erase journal" detail="Review your periods and daily logs before deleting them.">
+          <button
+            type="button"
+            className="danger-outline"
+            disabled={busy || (!periods.length && !observations.length)}
+            onClick={handleEraseJournal}
+          >
+            Erase journal
+          </button>
+        </Setting>
+      </div>
 
       {pending && (
         <Panel title={pending.title} busy={busy} onClose={() => setPending(null)}>
