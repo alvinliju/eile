@@ -16,6 +16,14 @@ export default defineConfig(
       }
     : {
         plugins: [react()],
+        server: {
+          proxy: {
+            '/api/v1/blobs': {
+              target: 'http://127.0.0.1:8081',
+              changeOrigin: true,
+            },
+          },
+        },
         build: { rolldownOptions: { input: ['index.html', 'app/index.html'] } },
       },
 )

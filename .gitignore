@@ -1,6 +1,8 @@
 node_modules/
 dist/
 dist-mobile/
+blobstore/target/
+blobstore-data/
 .DS_Store
 .env*
 !.env.example

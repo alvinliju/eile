@@ -1,0 +1,7 @@
+[package]
+name = "eile-blobstore"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-knowledge encrypted blob store for Eile with GFS-style chunked disk storage"
+
+[dependencies]
