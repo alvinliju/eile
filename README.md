@@ -1,111 +1,90 @@
 # Eile
 
-A free, open-source, self-hostable period-tracking server and calendar.
+**A free, open-source, local-first period and cycle tracker.**
 
-No ads, no trackers, no analytics SDKs, no hidden scoring rules. This release uses only local device storage. The separate sync API remains available for development. Every product rule, API contract, database table, and forecasting calculation is open to read in [SPEC.md](SPEC.md).
+No ads, no analytics SDKs, no account required, and no paywalls locking your own history. Every product rule, API contract, storage schema, and cycle calculation is documented in [SPEC.md](SPEC.md).
 
-## Download for Android
+## Highlights
 
-[Download Eile for Android](https://github.com/alvinliju/eile/releases/latest/download/eile-android.apk)
+- **Local-first by default:** Your periods, moods, symptoms, sleep, energy, contraception logs, and private daily notes stay on your device.
+- **Calendar and cycle ring:** Tap dates directly to log periods, with optional, clearly labeled calendar estimates (never for contraception, toggleable off anytime).
+- **Insights and clinic summary:** Cycle trends, multi-cycle symptom and mood patterns that distinguish unlogged gaps from logged days, and a one-page printable appointment summary.
+- **Private backup & sync (optional, E2EE):** Sync your journal across devices using a 6-digit email sign-in code and a private backup password. Your backup is encrypted on-device with `AES-256-GCM` (`PBKDF2-SHA256`, 600,000 iterations) before upload, so the server never sees your health data or password.
+- **Encrypted Partner Connect (optional, E2EE):** Share a live read-only snapshot (period dates, cycle day, and optional estimates, mood, or symptoms) via a `#partner=<id>.<key>` link. Private notes, sex, contraceptives, and BBT are never shared.
+- **Portable data control:** Export or import your full journal as JSON anytime, configure auto-delete retention, or erase local data.
 
-## Run the browser calendar (no server)
+## Download
 
-Requires Node 22.12+ or 24.
+- **Web app:** Run locally or deploy `frontend/dist` to any HTTPS static host.
+- **Android beta APK:** Download from [GitHub Releases](https://github.com/alvinliju/eile/releases/latest) or `/downloads/eile-latest.apk` on a self-hosted deployment.
+
+## Architecture
+
+| Directory | Stack | Purpose |
+|---|---|---|
+| `frontend/` | React, TypeScript, Vite, Capacitor | Static landing page (`/`), local-first web app (`/app/`), and Android/iOS mobile bundle |
+| `blobstore/` | Zero-dependency Rust (`std` only) | Standalone HTTP/1.1 zero-knowledge sync server & append-only chunked blob store (`/api/v1/auth/*`, `/api/v1/vault`, `/api/v1/blobs/*`) |
+| `backend/` | Python, FastAPI | Cycle math (`engine.py`), local forecasting/backtest experiments (`main.py`, `experiment.py`), and legacy OIDC journal server (`journal.py`) |
+| `deploy/` | Caddy, systemd | Production reverse proxy (`Caddyfile`) and service unit (`eile-blobstore.service`) |
+
+## Local Development
+
+Requires **Node.js 22.12+ (or 24)** and **Rust (stable)** for the sync server.
+
+### 1. Run the frontend (local-only mode)
 
 ```sh
-cd frontend
-npm ci
-npm run dev
-```
-
-Open `http://127.0.0.1:5173/app/`. For static hosting, run `npm run build` and serve `frontend/dist` over HTTPS. Keep the same origin and browser profile when upgrading so browser-only records remain accessible.
-
-## Run the sync server (FastAPI + PostgreSQL + Keycloak)
-
-Requires PostgreSQL, Python 3.12+, Node 22.12+ or 24, and a [Keycloak distribution](https://www.keycloak.org/downloads) with a supported Java runtime.
-
-### 1. One-time setup
-
-```sh
-createdb eile_dev
-python3 -m venv .venv
-.venv/bin/python -m pip install -r backend/requirements.txt
 npm --prefix frontend ci
+npm --prefix frontend run dev
 ```
 
-Set `EILE_DATABASE_URL` if you use a different PostgreSQL connection string. Tables in `backend/schema.sql` are created idempotently on server startup.
+Open `http://127.0.0.1:5173/` (landing page) or `http://127.0.0.1:5173/app/` (app).
 
-### 2. Start the three processes
+### 2. Run the zero-knowledge Rust sync & partner server (optional)
 
 ```sh
-# Terminal 1: Keycloak (imports the Eile dev realm)
-KEYCLOAK_DIR=/absolute/path/to/keycloak ./dev/start-keycloak.sh
-
-# Terminal 2: Journal API (docs at http://127.0.0.1:8000/docs)
-.venv/bin/python -m uvicorn backend.journal:app --host 127.0.0.1 --port 8000
-
+cargo run --release --manifest-path blobstore/Cargo.toml
 ```
 
-The web and mobile clients do not contact the journal API. Existing server records remain separate. Export any older synced journal from a sync-enabled client before switching.
+By default it listens on `http://127.0.0.1:8081` and stores chunks in `./blobstore-data`. Vite automatically proxies `/api/v1/auth`, `/api/v1/vault`, `/api/v1/account`, and `/api/v1/blobs` to `127.0.0.1:8081`. In local development (`EILE_ENV != production`), sign-in codes are logged to stderr and returned as `dev_code` for quick testing.
 
-### Optional: enable account deletion in Keycloak
-
-Initialize the Eile realm once with `./dev/start-keycloak.sh`, stop Keycloak, then provision the dedicated `eile-account-deletion` service client (scoped to `manage-users`):
+### 3. Build for web & Android
 
 ```sh
-umask 077
-mkdir -p .dev-secrets
-python3 -c 'import secrets; print(secrets.token_urlsafe(36))' > .dev-secrets/bootstrap
-python3 -c 'import secrets; print(secrets.token_urlsafe(36))' > .dev-secrets/keycloak-client
-export EILE_BOOTSTRAP_SECRET="$(cat .dev-secrets/bootstrap)"
-"$KEYCLOAK_DIR/bin/kc.sh" bootstrap-admin service --client-id eile-bootstrap --client-secret:env EILE_BOOTSTRAP_SECRET --no-prompt
-unset EILE_BOOTSTRAP_SECRET
-./dev/start-keycloak.sh
+# Typecheck and build web bundle (frontend/dist)
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+
+# Build mobile bundle (frontend/dist-mobile) and sync Capacitor Android
+npm --prefix frontend run android:sync
 ```
 
-In a second terminal, configure the client (which deletes the temporary bootstrap client) and start FastAPI:
+### 4. Run tests
 
 ```sh
-.venv/bin/python dev/configure-account-deletion.py
-export EILE_KEYCLOAK_DELETE_SECRET="$(cat .dev-secrets/keycloak-client)"
-.venv/bin/python -m uvicorn backend.journal:app --host 127.0.0.1 --port 8000
-```
+# Rust sync server & blobstore tests
+cargo test --manifest-path blobstore/Cargo.toml
 
-### Optional: test on a second device over LAN
-
-Use your host LAN IP (replace `192.168.1.20`) before importing the realm into a fresh dev Keycloak directory:
-
-```sh
-export EILE_ORIGIN=http://192.168.1.20:5173
-export EILE_ISSUER=http://192.168.1.20:8080/realms/eile
-EILE_AUTH_BIND=0.0.0.0 KEYCLOAK_DIR=/path/to/fresh/keycloak ./dev/start-keycloak.sh
-```
-
-Start FastAPI with the same `EILE_ORIGIN` and `EILE_ISSUER`, and run Vite with `npm --prefix frontend run dev -- --host 0.0.0.0`. Use fictional data only on this development setup.
-
-## Run the local forecasting experiment
-
-The forecasting and walk-forward backtest routes live in a separate local-only app (`backend/main.py`):
-
-```sh
+# Python forecast & cycle math tests
 .venv/bin/python -m unittest backend.test_api
-.venv/bin/python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 
-Test with fictional dates:
+## Self-Hosting (Single VPS + Caddy)
 
-```sh
-curl http://127.0.0.1:8000/api/v1/forecast \
-  -H 'Content-Type: application/json' \
-  -d '{"as_of":"2024-03-25","retention_days":0,"periods":[{"start":"2024-01-01"},{"start":"2024-01-29"},{"start":"2024-02-26"},{"start":"2024-03-25"}]}'
-```
+Eile is designed to run on a small Linux VPS (such as a Hetzner CX22) with minimal RAM and zero external database servers:
 
-## Read the code
+1. **Install Caddy** and copy [deploy/Caddyfile](deploy/Caddyfile) to `/etc/caddy/Caddyfile`, replacing `eile.app` with your domain.
+2. **Install the systemd unit:** Copy [deploy/eile-blobstore.service](deploy/eile-blobstore.service) to `/etc/systemd/system/eile-blobstore.service`, create the `eile` system user and `/var/lib/eile-blobstore/data`, and enable the service.
+3. **Configure GitHub Release CI/CD:** Push a `v*` tag (for example `v0.1.0`) to trigger [.github/workflows/release.yml](.github/workflows/release.yml), which builds the web bundle, Linux `eile-blobstore` binary, and Android APK, publishes a GitHub Release with `SHA256SUMS.txt`, and optionally deploys directly to your server via `HETZNER_HOST`, `HETZNER_USER`, and `HETZNER_SSH_KEY` secrets.
 
-1. [SPEC.md](SPEC.md) — Open product contract, REST API, Postgres schema, and forecasting rules.
-2. [AGENTS.md](AGENTS.md) — Engineering invariants and rules for contributors and coding agents.
-3. [frontend/app/main.jsx](frontend/app/main.jsx) — Local vs. synced workspace shell, [Calendar.jsx](frontend/app/Calendar.jsx), and [Dialogs.jsx](frontend/app/Dialogs.jsx).
-4. [backend/journal.py](backend/journal.py) — Account journal server, OIDC auth, concurrency guards, retention, and observations.
-5. [backend/engine.py](backend/engine.py) & [backend/experiment.py](backend/experiment.py) — Median baseline and experimental neural backtest.
+## Key Files
+
+- [SPEC.md](SPEC.md): Open specification covering product guarantees, storage keys, HTTP API contracts, and cycle math.
+- [AGENTS.md](AGENTS.md): Engineering invariants and commands for contributors.
+- [frontend/app/main.tsx](frontend/app/main.tsx): Application shell, local storage sync, and live background refresh.
+- [frontend/app/crypto.ts](frontend/app/crypto.ts) & [frontend/app/vaultSync.ts](frontend/app/vaultSync.ts): On-device `AES-256-GCM` encryption, `PBKDF2-SHA256` key derivation, and client-side conflict merging.
+- [blobstore/src/main.rs](blobstore/src/main.rs), [blobstore/src/accounts.rs](blobstore/src/accounts.rs), and [blobstore/src/store.rs](blobstore/src/store.rs): Zero-dependency Rust sync server and chunked blob store.
+
+## License
 
 Licensed under the [MIT License](LICENSE).
