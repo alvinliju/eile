@@ -16,6 +16,7 @@ const MAX_KDF_SALT_BYTES: usize = 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub const DEFAULT_CORS_ORIGINS: &[&str] = &[
+    "https://alvinliju.github.io",
     "https://eileapp.github.io",
     "http://127.0.0.1:5173",
     "http://localhost:5173",

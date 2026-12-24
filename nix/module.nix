@@ -42,6 +42,7 @@ in
     corsOrigins = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [
+        "https://alvinliju.github.io"
         "https://eileapp.github.io"
         "capacitor://localhost"
         "http://localhost"
