@@ -1,37 +1,87 @@
-# Eile
+<p align="center">
+  <img src="frontend/public/mascot.svg" alt="Eile mascot" width="88" height="96" />
+</p>
 
-**A free, open-source, local-first period and cycle tracker.**
+<h1 align="center">Eile</h1>
 
-No ads, no analytics SDKs, no account required, and no paywalls locking your own history. Every product rule, API contract, storage schema, and cycle calculation is documented in [SPEC.md](SPEC.md).
+<p align="center">
+  <strong>A free, open-source, local-first period and cycle tracker.</strong><br />
+  No account required. No ads. No analytics. No paywalls locking your own history.
+</p>
 
-## Highlights
+<p align="center">
+  <a href="https://eileapp.github.io/app/">Open Web App</a> ·
+  <a href="https://github.com/alvinliju/eile/releases/latest/download/eile-latest.apk">Download Android APK</a> ·
+  <a href="SPEC.md">Read SPEC.md</a> ·
+  <a href="LICENSE">MIT License</a>
+</p>
 
-- **Local-first by default:** Your periods, moods, symptoms, sleep, energy, contraception logs, and private daily notes stay on your device.
-- **Calendar and cycle ring:** Tap dates directly to log periods, with optional, clearly labeled calendar estimates (never for contraception, toggleable off anytime).
-- **Insights and clinic summary:** Cycle trends, multi-cycle symptom and mood patterns that distinguish unlogged gaps from logged days, and a one-page printable appointment summary.
-- **Private backup & sync (optional, E2EE):** Sync your journal across devices using a 6-digit email sign-in code and a private backup password. Your backup is encrypted on-device with `AES-256-GCM` (`PBKDF2-SHA256`, 600,000 iterations) before upload, so the server never sees your health data or password.
-- **Encrypted Partner Connect (optional, E2EE):** Share a live read-only snapshot (period dates, cycle day, and optional estimates, mood, or symptoms) via a `#partner=<id>.<key>` link. Private notes, sex, contraceptives, and BBT are never shared.
-- **Portable data control:** Export or import your full journal as JSON anytime, configure auto-delete retention, or erase local data.
+<p align="center">
+  <img src="https://img.shields.io/badge/license-MIT-00849E?style=flat-square" alt="MIT License" />
+  <img src="https://img.shields.io/badge/frontend-React%20%2B%20TypeScript-E34B5A?style=flat-square" alt="React + TypeScript" />
+  <img src="https://img.shields.io/badge/sync%20server-Zero--Dep%20Rust-2F2A27?style=flat-square" alt="Zero-Dependency Rust" />
+  <img src="https://img.shields.io/badge/encryption-AES--256--GCM-00849E?style=flat-square" alt="AES-256-GCM" />
+</p>
 
-## Download
+<br />
 
-- **Web app:** Run locally or deploy `frontend/dist` to any HTTPS static host.
-- **Android beta APK:** Download from [GitHub Releases](https://github.com/alvinliju/eile/releases/latest) or `/downloads/eile-latest.apk` on a self-hosted deployment.
+<table align="center">
+  <tr>
+    <td align="center">
+      <img src="docs/screenshots/today.png" alt="Today cycle ring" width="195" /><br />
+      <sub><strong>Today</strong> · Cycle ring &amp; quick actions</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/track.png" alt="Daily check-in" width="195" /><br />
+      <sub><strong>Check-in</strong> · Moods, sleep &amp; energy</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/calendar.png" alt="Calendar view" width="195" /><br />
+      <sub><strong>Calendar</strong> · Direct tap logging</sub>
+    </td>
+    <td align="center">
+      <img src="docs/screenshots/insights.png" alt="Insights and patterns" width="195" /><br />
+      <sub><strong>Insights</strong> · Trends &amp; symptom patterns</sub>
+    </td>
+  </tr>
+</table>
+
+<br />
+
+> Named after *Eileithyia*, the Greek goddess of childbirth and midwifery.
+
+## Why Eile?
+
+Most period trackers either lock your own cycle history behind subscriptions or turn deeply personal health logs into ad-network data. Eile is built to do the opposite:
+
+- **Local-first by default:** Everything stays on your device in local storage. You never have to create an account to track periods, symptoms, moods, or view insights.
+- **Honest cycle math:** Calendar estimates (next period, plausible fertile window, plausible ovulation) are always clearly labeled as estimates, never for contraception, never saved as logged periods, and can be switched off anytime.
+- **No fabricated data:** Missing logs are kept visually distinct from symptom-free days across insights and printable appointment summaries.
+- **Open specification:** Every product guarantee, storage key, API contract, and cycle calculation is documented in [SPEC.md](SPEC.md).
+
+## Features
+
+- **Cycle ring & calendar:** Tap dates directly to log or backfill periods, with optional calendar estimates and a one-tap Log-only mode.
+- **Daily tracking:** Log flow, 10 moods, physical symptoms, sleep, energy, sex, grouped contraception methods (pill, daily & barrier, long-term), and private daily notes.
+- **Insights & clinic summary:** Cycle length, period duration, and variation cards, multi-cycle symptom & mood pattern cards, and a one-page printable appointment summary.
+- **Private backup & sync (optional, E2EE):** Sign in with a 6-digit email code and lock your backup on-device with your own backup password (`PBKDF2-SHA256`, 600,000 iterations + `AES-256-GCM`). The server only stores ciphertext and never sees your password or health data.
+- **Encrypted Partner Connect (optional, E2EE):** Share a live read-only snapshot (period dates, cycle day, and optional estimates, mood, or symptoms) via a `#partner=<id>.<key>` link. Private notes, sex, contraceptives, and BBT are never included.
+- **Portable data control:** Export or import your full journal as JSON anytime, set automatic retention (`30`, `90`, or `365` days), or erase your journal with one tap.
 
 ## Architecture
 
 | Directory | Stack | Purpose |
 |---|---|---|
-| `frontend/` | React, TypeScript, Vite, Capacitor | Static landing page (`/`), local-first web app (`/app/`), and Android/iOS mobile bundle |
-| `blobstore/` | Zero-dependency Rust (`std` only) | Standalone HTTP/1.1 zero-knowledge sync server & append-only chunked blob store (`/api/v1/auth/*`, `/api/v1/vault`, `/api/v1/blobs/*`) |
-| `backend/` | Python, FastAPI | Cycle math (`engine.py`), local forecasting/backtest experiments (`main.py`, `experiment.py`), and legacy OIDC journal server (`journal.py`) |
-| `deploy/` | Caddy, systemd | Production reverse proxy (`Caddyfile`) and service unit (`eile-blobstore.service`) |
+| `frontend/` | React, TypeScript, Vite, Capacitor | Landing page (`/`), local-first web app (`/app/`), and Android/iOS mobile builds |
+| `blobstore/` | Zero-dependency Rust (`std` only) | Standalone HTTP/1.1 zero-knowledge sync server & chunked blob store (`/api/v1/auth/*`, `/api/v1/vault`, `/api/v1/blobs/*`) |
+| `backend/` | Python, FastAPI | Cycle math (`engine.py`) and local forecasting/backtest experiments (`main.py`, `experiment.py`) |
+| `deploy/` | Caddy, systemd | Single-VPS reverse proxy (`Caddyfile`) and service unit (`eile-blobstore.service`) |
 
-## Local Development
+## Quick Start
 
-Requires **Node.js 22.12+ (or 24)** and **Rust (stable)** for the sync server.
+Requires **Node.js 22.12+ (or 24)** and **Rust (stable)** if you want to run the optional sync server locally.
 
-### 1. Run the frontend (local-only mode)
+### 1. Run the web app (local-only)
 
 ```sh
 npm --prefix frontend ci
@@ -46,45 +96,35 @@ Open `http://127.0.0.1:5173/` (landing page) or `http://127.0.0.1:5173/app/` (ap
 cargo run --release --manifest-path blobstore/Cargo.toml
 ```
 
-By default it listens on `http://127.0.0.1:8081` and stores chunks in `./blobstore-data`. Vite automatically proxies `/api/v1/auth`, `/api/v1/vault`, `/api/v1/account`, and `/api/v1/blobs` to `127.0.0.1:8081`. In local development (`EILE_ENV != production`), sign-in codes are logged to stderr and returned as `dev_code` for quick testing.
+Listens on `http://127.0.0.1:8081` (proxied automatically by Vite) and stores encrypted chunks in `./blobstore-data`. In local development (`EILE_ENV != production`), 6-digit login codes are printed to stderr and returned as `dev_code` for instant testing.
 
-### 3. Build for web & Android
+### 3. Build & test
 
 ```sh
-# Typecheck and build web bundle (frontend/dist)
+# Frontend typecheck, web build, and Android Capacitor sync
 npm --prefix frontend run typecheck
 npm --prefix frontend run build
-
-# Build mobile bundle (frontend/dist-mobile) and sync Capacitor Android
 npm --prefix frontend run android:sync
-```
 
-### 4. Run tests
-
-```sh
 # Rust sync server & blobstore tests
 cargo test --manifest-path blobstore/Cargo.toml
 
-# Python forecast & cycle math tests
+# Python cycle math & forecast tests
 .venv/bin/python -m unittest backend.test_api
 ```
 
-## Self-Hosting (Single VPS + Caddy)
+## Self-Hosting & Deployment
 
-Eile is designed to run on a small Linux VPS (such as a Hetzner CX22) with minimal RAM and zero external database servers:
+Eile runs comfortably on a single small VPS (such as a Hetzner CX22) or as a static site on GitHub Pages (`eileapp.github.io`) paired with the Rust sync server:
 
-1. **Install Caddy** and copy [deploy/Caddyfile](deploy/Caddyfile) to `/etc/caddy/Caddyfile`, replacing `eile.app` with your domain.
-2. **Install the systemd unit:** Copy [deploy/eile-blobstore.service](deploy/eile-blobstore.service) to `/etc/systemd/system/eile-blobstore.service`, create the `eile` system user and `/var/lib/eile-blobstore/data`, and enable the service.
-3. **Configure GitHub Release CI/CD:** Push a `v*` tag (for example `v0.1.0`) to trigger [.github/workflows/release.yml](.github/workflows/release.yml), which builds the web bundle, Linux `eile-blobstore` binary, and Android APK, publishes a GitHub Release with `SHA256SUMS.txt`, and optionally deploys directly to your server via `HETZNER_HOST`, `HETZNER_USER`, and `HETZNER_SSH_KEY` secrets.
+- **Static frontend:** Deploy `frontend/dist` to GitHub Pages or Caddy. Set `VITE_API_BASE=https://your-sync-host` if hosting the frontend on a different origin from `eile-blobstore`.
+- **Rust sync server:** Use [deploy/eile-blobstore.service](deploy/eile-blobstore.service) and [deploy/Caddyfile](deploy/Caddyfile). Set `RESEND_API_KEY` and `RESEND_FROM` in `/etc/eile/blobstore.env` to deliver 6-digit sign-in codes via Resend.
+- **Automated releases:** Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/release.yml) to build the web bundle, Linux `eile-blobstore` binary, and Android APK (`eile-latest.apk`), publish a GitHub Release with `SHA256SUMS.txt`, and optionally deploy to Hetzner.
 
-## Key Files
+## Contributing & Feedback
 
-- [SPEC.md](SPEC.md): Open specification covering product guarantees, storage keys, HTTP API contracts, and cycle math.
-- [AGENTS.md](AGENTS.md): Engineering invariants and commands for contributors.
-- [frontend/app/main.tsx](frontend/app/main.tsx): Application shell, local storage sync, and live background refresh.
-- [frontend/app/crypto.ts](frontend/app/crypto.ts) & [frontend/app/vaultSync.ts](frontend/app/vaultSync.ts): On-device `AES-256-GCM` encryption, `PBKDF2-SHA256` key derivation, and client-side conflict merging.
-- [blobstore/src/main.rs](blobstore/src/main.rs), [blobstore/src/accounts.rs](blobstore/src/accounts.rs), and [blobstore/src/store.rs](blobstore/src/store.rs): Zero-dependency Rust sync server and chunked blob store.
+Found a bug, a confusing flow, or something you wish Eile did better? Open an issue or write directly to [alvinliju44@gmail.com](mailto:alvinliju44@gmail.com). Before making changes, read [AGENTS.md](AGENTS.md) and [SPEC.md](SPEC.md).
 
 ## License
 
-Licensed under the [MIT License](LICENSE).
+Released under the [MIT License](LICENSE).
