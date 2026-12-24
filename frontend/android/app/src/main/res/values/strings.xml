@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Eile</string>
+    <string name="title_activity_main">Eile</string>
+    <string name="package_name">app.eile.tracker</string>
+    <string name="custom_url_scheme">app.eile.tracker</string>
+</resources>
