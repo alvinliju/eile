@@ -1,7 +1,13 @@
-import { DEFAULT_CATALOG, defaultKindLabels } from './catalog.js'
-import { daysBetween, offsetDay, periodOn } from './dates.js'
-import { computeCycleEstimates } from './dayIndex.js'
-import { decryptJson, encryptJson, generateShareKey } from './crypto.js'
+import { DEFAULT_CATALOG, defaultKindLabels } from './catalog'
+import { daysBetween, offsetDay, periodOn } from './dates'
+import { computeCycleEstimates } from './dayIndex'
+import { decryptJson, encryptJson, generateShareKey } from './crypto'
+import type {
+  HistoryState,
+  PartnerPayload,
+  PartnerShareOptions,
+  PartnerShareRecord,
+} from './types'
 
 export const PARTNER_SHARE_STORAGE_KEY = 'eile.partnerShare.v1'
 const BLOBS_BASE = '/api/v1/blobs'
@@ -16,13 +22,29 @@ const SYMPTOM_ENERGY_KINDS = new Set(
     .flatMap(c => c.items.map(item => item.kind)),
 )
 
-export const DEFAULT_SHARE_OPTIONS = {
+export const DEFAULT_SHARE_OPTIONS: PartnerShareOptions = {
   includeEstimates: true,
   includeMood: false,
   includeSymptoms: false,
 }
 
-function normalizeOptions(options) {
+type ShareHistoryInput = Pick<HistoryState, 'periods' | 'observations' | 'date'> | null | undefined
+
+export interface PartnerHashParts {
+  id: string
+  key: string
+}
+
+export interface PartnerUnchangedResponse {
+  unchanged: true
+  _meta: {
+    revision: number | null
+  }
+}
+
+export type FetchPartnerShareResult = PartnerPayload | PartnerUnchangedResponse
+
+function normalizeOptions(options?: Partial<PartnerShareOptions> | null): PartnerShareOptions {
   return {
     includeEstimates: Boolean(options?.includeEstimates),
     includeMood: Boolean(options?.includeMood),
@@ -30,7 +52,7 @@ function normalizeOptions(options) {
   }
 }
 
-export function readPartnerShare() {
+export function readPartnerShare(): PartnerShareRecord | null {
   try {
     const raw = localStorage.getItem(PARTNER_SHARE_STORAGE_KEY)
     if (!raw) return null
@@ -39,17 +61,17 @@ export function readPartnerShare() {
     return {
       ...parsed,
       options: normalizeOptions(parsed.options),
-    }
+    } as PartnerShareRecord
   } catch {
     return null
   }
 }
 
-export function savePartnerShare(record) {
+export function savePartnerShare(record: PartnerShareRecord): void {
   localStorage.setItem(PARTNER_SHARE_STORAGE_KEY, JSON.stringify(record))
 }
 
-export function clearPartnerShare() {
+export function clearPartnerShare(): void {
   try {
     localStorage.removeItem(PARTNER_SHARE_STORAGE_KEY)
   } catch {
@@ -57,7 +79,7 @@ export function clearPartnerShare() {
   }
 }
 
-export function buildShareUrl(id, key) {
+export function buildShareUrl(id: string, key: string): string {
   return `${window.location.origin}${window.location.pathname}#partner=${id}.${key}`
 }
 
@@ -65,7 +87,11 @@ export function buildShareUrl(id, key) {
  * Build a strictly minimal partner summary payload.
  * Never includes private notes, sex, contraceptives, BBT, or unopted categories.
  */
-export function buildPartnerPayload(history, options, showEstimates) {
+export function buildPartnerPayload(
+  history: ShareHistoryInput,
+  options: Partial<PartnerShareOptions> | null | undefined,
+  showEstimates: boolean,
+): PartnerPayload {
   const opts = normalizeOptions(options)
   const periods = Array.isArray(history?.periods) ? history.periods : []
   const observations = Array.isArray(history?.observations) ? history.observations : []
@@ -79,7 +105,7 @@ export function buildPartnerPayload(history, options, showEstimates) {
     p.end ? { start: p.start, end: p.end } : { start: p.start }
   ))
 
-  const payload = {
+  const payload: PartnerPayload = {
     version: 1,
     updatedDay: today,
     inPeriod,
@@ -116,7 +142,7 @@ export function buildPartnerPayload(history, options, showEstimates) {
       } else {
         const pastOvulation = est?.ovulationDay
           ? today > est.ovulationDay
-          : cycleDay > Math.round((est?.typicalLength ?? 28) / 2)
+          : (cycleDay ?? 0) > Math.round((est?.typicalLength ?? 28) / 2)
         if (pastOvulation) phaseLabel = 'Luteal'
       }
       payload.phaseLabel = phaseLabel
@@ -138,8 +164,8 @@ export function buildPartnerPayload(history, options, showEstimates) {
   return payload
 }
 
-async function requestJson(url, init) {
-  let response
+async function requestJson(url: string, init: RequestInit): Promise<Response> {
+  let response: Response
   try {
     response = await fetch(url, init)
   } catch {
@@ -151,7 +177,12 @@ async function requestJson(url, init) {
 /**
  * Create a new zero-knowledge encrypted partner share.
  */
-export async function createPartnerShare(history, options, ttlDays, showEstimates) {
+export async function createPartnerShare(
+  history: ShareHistoryInput,
+  options: Partial<PartnerShareOptions>,
+  ttlDays: number,
+  showEstimates: boolean,
+): Promise<{ record: PartnerShareRecord; shareUrl: string }> {
   const normalizedOptions = normalizeOptions(options)
   const key = await generateShareKey()
   const payload = buildPartnerPayload(history, normalizedOptions, showEstimates)
@@ -167,14 +198,20 @@ export async function createPartnerShare(history, options, ttlDays, showEstimate
     throw new Error('The encrypted share server could not create a share link right now. Please try again.')
   }
 
-  let data
+  let data: {
+    id: string
+    write_token: string
+    revision: number
+    expires_at?: number | string | null
+    updated_at?: number | string | null
+  }
   try {
     data = await response.json()
   } catch {
     throw new Error('Unexpected response from the encrypted share server.')
   }
 
-  const record = {
+  const record: PartnerShareRecord = {
     id: data.id,
     writeToken: data.write_token,
     key,
@@ -192,7 +229,12 @@ export async function createPartnerShare(history, options, ttlDays, showEstimate
 /**
  * Re-encrypt and upload an updated snapshot for an active partner share.
  */
-export async function syncPartnerShare(history, showEstimates, overrideOptions, overrideTtlDays) {
+export async function syncPartnerShare(
+  history: ShareHistoryInput,
+  showEstimates: boolean,
+  overrideOptions?: Partial<PartnerShareOptions>,
+  overrideTtlDays?: number,
+): Promise<PartnerShareRecord | null> {
   const existing = readPartnerShare()
   if (!existing) return null
 
@@ -222,14 +264,18 @@ export async function syncPartnerShare(history, showEstimates, overrideOptions, 
     throw new Error('Could not sync your encrypted snapshot right now. Please try again.')
   }
 
-  let data
+  let data: {
+    revision: number
+    updated_at?: number | string | null
+    expires_at?: number | string | null
+  }
   try {
     data = await response.json()
   } catch {
     throw new Error('Unexpected response from the encrypted share server.')
   }
 
-  const updated = {
+  const updated: PartnerShareRecord = {
     ...existing,
     revision: data.revision,
     updatedAt: data.updated_at ?? new Date().toISOString(),
@@ -244,7 +290,7 @@ export async function syncPartnerShare(history, showEstimates, overrideOptions, 
 /**
  * Delete the remote encrypted blob (ignoring 404) and clear local share state.
  */
-export async function revokePartnerShare() {
+export async function revokePartnerShare(): Promise<void> {
   const existing = readPartnerShare()
   if (!existing) {
     clearPartnerShare()
@@ -269,22 +315,26 @@ export async function revokePartnerShare() {
 /**
  * Parse `#partner=<id>.<key>` from a URL hash safely.
  */
-export function parsePartnerHash(hash) {
+export function parsePartnerHash(hash: string): PartnerHashParts | null {
   if (typeof hash !== 'string') return null
   const match = /^#?partner=([A-Za-z0-9_-]{4,128})\.([A-Za-z0-9_-]{20,128})$/.exec(hash.trim())
   if (!match) return null
   return { id: match[1], key: match[2] }
 }
 
-let pendingSyncTimer = null
+let pendingSyncTimer: ReturnType<typeof setTimeout> | null = null
 let syncInFlight = false
-let queuedSyncArgs = null
+let queuedSyncArgs: { history: ShareHistoryInput; showEstimates: boolean } | null = null
 
 /**
  * Seamlessly sync an active encrypted partner share in the background
  * (debounced & coalesced so rapid taps issue a single encrypted PUT).
  */
-export function schedulePartnerSync(history, showEstimates, delayMs = 350) {
+export function schedulePartnerSync(
+  history: ShareHistoryInput,
+  showEstimates: boolean,
+  delayMs = 350,
+): void {
   if (!readPartnerShare()) return
   queuedSyncArgs = { history, showEstimates }
   if (pendingSyncTimer) clearTimeout(pendingSyncTimer)
@@ -313,8 +363,12 @@ export function schedulePartnerSync(history, showEstimates, delayMs = 350) {
  * Fetch an encrypted blob by id and decrypt it locally using key.
  * Pass `lastRevision` to send If-None-Match and get `{ unchanged: true }` on 304.
  */
-export async function fetchPartnerShare(id, key, lastRevision = null) {
-  const headers = { Accept: 'application/json' }
+export async function fetchPartnerShare(
+  id: string,
+  key: string,
+  lastRevision: number | null = null,
+): Promise<FetchPartnerShareResult> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
   if (lastRevision != null) headers['If-None-Match'] = `"${lastRevision}"`
   const response = await requestJson(`${BLOBS_BASE}/${encodeURIComponent(id)}`, {
     method: 'GET',
@@ -325,7 +379,7 @@ export async function fetchPartnerShare(id, key, lastRevision = null) {
     return { unchanged: true, _meta: { revision: lastRevision } }
   }
   if (response.status === 404 || response.status === 410) {
-    const err = new Error('This share has ended or expired.')
+    const err = new Error('This share has ended or expired.') as Error & { code?: string }
     err.code = 'NOT_FOUND'
     throw err
   }
@@ -333,14 +387,20 @@ export async function fetchPartnerShare(id, key, lastRevision = null) {
     throw new Error('Could not load this shared snapshot right now. Please try again.')
   }
 
-  let data
+  let data: {
+    ciphertext: string
+    iv: string
+    revision: number
+    updated_at?: number | string | null
+    expires_at?: number | string | null
+  }
   try {
     data = await response.json()
   } catch {
     throw new Error('Received an invalid response from the share server.')
   }
 
-  const payload = await decryptJson({ ciphertext: data.ciphertext, iv: data.iv }, key)
+  const payload = await decryptJson<PartnerPayload>({ ciphertext: data.ciphertext, iv: data.iv }, key)
   return {
     ...payload,
     _meta: {

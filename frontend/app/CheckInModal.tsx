@@ -20,12 +20,14 @@ import {
   Sun,
   Waves,
   Zap,
+  type LucideIcon,
 } from 'lucide-react'
 import './day-panel.css'
-import Panel from './ui/Panel.jsx'
-import SoftIcon, { hasSoftIcon } from './SoftIcons.jsx'
-import { formatDay } from './dates.js'
-import { readNote, saveNote, saveObservations } from './storage.js'
+import Panel from './ui/Panel'
+import SoftIcon, { hasSoftIcon } from './SoftIcons'
+import { formatDay } from './dates'
+import { readNote, saveNote, saveObservations } from './storage'
+import type { HistoryState, Observation } from './types'
 
 const WARM_MOODS = new Set(['mood_calm', 'mood_happy', 'mood_energetic', 'mood_grateful'])
 const SLEEP_EXCLUSIVE = ['sleep_good', 'sleep_poor']
@@ -46,7 +48,7 @@ const MOOD_KINDS = [
 
 const SYMPTOM_KINDS = ['cramps', 'headache', 'fatigue', 'bloating', 'tender_breasts', 'spotting']
 
-const KIND_ICONS = {
+const KIND_ICONS: Record<string, LucideIcon> = {
   mood_calm: Feather,
   mood_happy: Smile,
   mood_energetic: Sun,
@@ -69,7 +71,17 @@ const KIND_ICONS = {
   spotting: Droplet,
 }
 
-const groups = [
+interface CheckInGroup {
+  id: string
+  label: string
+  hint?: string
+  kinds: string[]
+  exclusive?: string[]
+  layout: 'tiles' | 'pair'
+  pairTone?: string
+}
+
+const groups: CheckInGroup[] = [
   { id: 'mood', label: 'Mood', hint: 'Tap any that fit right now', kinds: MOOD_KINDS, layout: 'tiles' },
   { id: 'sleep', label: 'Sleep', kinds: SLEEP_EXCLUSIVE, exclusive: SLEEP_EXCLUSIVE, layout: 'pair', pairTone: 'pair-teal' },
   { id: 'energy', label: 'Energy', kinds: ENERGY_EXCLUSIVE, exclusive: ENERGY_EXCLUSIVE, layout: 'pair', pairTone: 'pair-amber' },
@@ -78,15 +90,22 @@ const groups = [
 
 const fields = new Set(groups.flatMap(g => g.kinds))
 
-export default function CheckInModal({ history, day, onClose, onReload }) {
+export interface CheckInModalProps {
+  history: HistoryState
+  day: string
+  onClose: () => void
+  onReload: () => void
+}
+
+export default function CheckInModal({ history, day, onClose, onReload }: CheckInModalProps) {
   const { observations } = history
-  const included = entry => entry.day === day && fields.has(entry.kind)
-  const [choices, setChoices] = useState(() => new Set(observations.filter(included).map(o => o.kind)))
+  const included = (entry: Observation) => entry.day === day && fields.has(entry.kind)
+  const [choices, setChoices] = useState<Set<string>>(() => new Set(observations.filter(included).map(o => o.kind)))
   const [note, setNote] = useState(() => readNote(day))
   const [error, setError] = useState('')
-  const labels = new Map(history.catalog.flatMap(c => c.items.map(item => [item.kind, item.label])))
+  const labels = new Map(history.catalog.flatMap(c => c.items.map(item => [item.kind, item.label] as const)))
 
-  function toggle(kind, exclusive) {
+  function toggle(kind: string, exclusive?: string[]) {
     const next = new Set(choices)
     if (next.has(kind)) {
       next.delete(kind)
@@ -106,7 +125,7 @@ export default function CheckInModal({ history, day, onClose, onReload }) {
       saveNote(day, note)
       onReload()
       onClose()
-    } catch (err) { setError(err.message) }
+    } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   }
 
   return (

@@ -1,11 +1,19 @@
 import { useState } from 'react'
 import { ArrowLeft, Check, Download, HardDrive, Heart, LockKeyhole, Mail, Sparkles } from 'lucide-react'
-import SoftIcon from './SoftIcons.jsx'
-import { offsetDay } from './dates.js'
-import { save, saveLocalCategories, saveShowEstimates } from './storage.js'
+import SoftIcon from './SoftIcons'
+import { offsetDay } from './dates'
+import { save, saveLocalCategories, saveShowEstimates } from './storage'
+import type { HistoryState, Period } from './types'
 import './onboarding.css'
 
-const REASONS = [
+interface ReasonOption {
+  id: string
+  title: string
+  detail: string
+  icon: string
+}
+
+const REASONS: ReasonOption[] = [
   {
     id: 'period',
     title: 'Know when my period is coming',
@@ -34,16 +42,21 @@ const REASONS = [
 
 const ENGINEER_EMAIL = 'alvinliju44@gmail.com'
 
-export default function Onboarding({ history, onComplete }) {
+export interface OnboardingProps {
+  history: HistoryState
+  onComplete: () => void
+}
+
+export default function Onboarding({ history, onComplete }: OnboardingProps) {
   const [step, setStep] = useState(0)
-  const [reasons, setReasons] = useState(() => new Set(['period', 'patterns']))
+  const [reasons, setReasons] = useState<Set<string>>(() => new Set(['period', 'patterns']))
   const [lastStart, setLastStart] = useState('')
   const [durationDays, setDurationDays] = useState(0)
   const [error, setError] = useState('')
 
   const totalSteps = 4
 
-  function toggleReason(id) {
+  function toggleReason(id: string) {
     setReasons(prev => {
       const next = new Set(prev)
       if (next.has(id)) {
@@ -57,7 +70,7 @@ export default function Onboarding({ history, onComplete }) {
     })
   }
 
-  function finish({ skipPrefs = false } = {}) {
+  function finish({ skipPrefs = false }: { skipPrefs?: boolean } = {}) {
     try {
       if (!skipPrefs) {
         const wantsSimpleOnly = reasons.has('simple') && !reasons.has('period')
@@ -72,7 +85,7 @@ export default function Onboarding({ history, onComplete }) {
         saveLocalCategories(Array.from(cats))
 
         if (lastStart && lastStart <= history.date && history.periods.length === 0) {
-          let record = { start: lastStart }
+          let record: Period = { start: lastStart }
           if (durationDays > 1) {
             const candidateEnd = offsetDay(lastStart, durationDays - 1)
             const clampedEnd = candidateEnd > history.date ? history.date : candidateEnd
@@ -88,7 +101,7 @@ export default function Onboarding({ history, onComplete }) {
       }
       onComplete()
     } catch (err) {
-      setError(err.message)
+      setError(err instanceof Error ? err.message : String(err))
     }
   }
 

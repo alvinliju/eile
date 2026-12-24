@@ -1,11 +1,25 @@
-import { useEffect, useRef, useState } from 'react'
-import { CalendarDays, Check, Copy, Download, HardDrive, Lock, Mail, MessageSquareHeart, TimerReset, Upload, Trash2 } from 'lucide-react'
-import Panel from './ui/Panel.jsx'
-import SegmentedControl from './ui/SegmentedControl.jsx'
-import ConfirmPanel from './ui/ConfirmPanel.jsx'
-import PartnerConnectCard from './PartnerConnectCard.jsx'
-import { applyRetention, download, localJournalFile, save, wipe } from './storage.js'
-import { daysBetween, validate, validateObservations } from './dates.js'
+import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import {
+  CalendarDays,
+  Check,
+  Copy,
+  Download,
+  HardDrive,
+  Lock,
+  Mail,
+  MessageSquareHeart,
+  TimerReset,
+  Upload,
+  Trash2,
+  type LucideIcon,
+} from 'lucide-react'
+import Panel from './ui/Panel'
+import SegmentedControl from './ui/SegmentedControl'
+import ConfirmPanel from './ui/ConfirmPanel'
+import PartnerConnectCard from './PartnerConnectCard'
+import { applyRetention, download, localJournalFile, save, wipe, type LocalHistory } from './storage'
+import { daysBetween, validate, validateObservations } from './dates'
+import type { HistoryState, Observation, Period } from './types'
 import './settings.css'
 
 const ENGINEER_EMAIL = 'alvinliju44@gmail.com'
@@ -18,28 +32,61 @@ const RETENTION_OPTIONS = [
   { value: 365, label: '365 days' },
 ]
 
-function counts(periods, observations) {
+interface SettingProps {
+  icon: LucideIcon
+  title: string
+  detail: string
+  children?: ReactNode
+}
+
+interface PendingAction {
+  title: string
+  message: string
+  periods?: Period[]
+  observations?: Observation[]
+  confirmLabel: string
+  danger?: boolean
+  action: () => void | Promise<void>
+}
+
+export interface DataViewProps {
+  history: HistoryState
+  showEstimates: boolean
+  onToggleEstimates: () => void
+  onReload: () => void
+  onOpenOnboarding?: () => void
+}
+
+function counts(periods: Period[], observations: Observation[]): string {
   return `${periods.length} period${periods.length === 1 ? '' : 's'} and ${observations.length} observation${observations.length === 1 ? '' : 's'}`
 }
 
-function Setting({ icon: Icon, title, detail, children }) {
-  return <section className="setting">
-    <Icon size={19} aria-hidden="true" />
-    <div>
-      <h2>{title}</h2>
-      <p>{detail}</p>
-    </div>
-    <div className="setting-controls">{children}</div>
-  </section>
+function Setting({ icon: Icon, title, detail, children }: SettingProps) {
+  return (
+    <section className="setting">
+      <Icon size={19} aria-hidden="true" />
+      <div>
+        <h2>{title}</h2>
+        <p>{detail}</p>
+      </div>
+      <div className="setting-controls">{children}</div>
+    </section>
+  )
 }
 
-export default function DataView({ history, showEstimates, onToggleEstimates, onReload, onOpenOnboarding }) {
-  const [days, setDays] = useState(history.days)
+export default function DataView({
+  history,
+  showEstimates,
+  onToggleEstimates,
+  onReload,
+  onOpenOnboarding,
+}: DataViewProps) {
+  const [days, setDays] = useState<number>(history.days)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
-  const [pending, setPending] = useState(null)
-  const [topic, setTopic] = useState(FEEDBACK_TOPICS[0])
+  const [pending, setPending] = useState<PendingAction | null>(null)
+  const [topic, setTopic] = useState<string>(FEEDBACK_TOPICS[0])
   const [feedback, setFeedback] = useState('')
   const [includeEnv, setIncludeEnv] = useState(false)
   const [copiedFeedback, setCopiedFeedback] = useState(false)
@@ -47,7 +94,7 @@ export default function DataView({ history, showEstimates, onToggleEstimates, on
   const { periods, observations, date } = history
   useEffect(() => setDays(history.days), [history.days])
 
-  async function attempt(action) {
+  async function attempt(action: () => void | Promise<void>) {
     if (submitting.current) return
     submitting.current = true
     setBusy(true)
@@ -56,28 +103,33 @@ export default function DataView({ history, showEstimates, onToggleEstimates, on
     try {
       await action()
     } catch (err) {
-      setError(err.message)
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       submitting.current = false
       setBusy(false)
     }
   }
 
-  function handleImportFile(event) {
-    const file = event.target.files[0]
+  function handleImportFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
     attempt(async () => {
       if (file.size > 2_000_000) throw Error('Choose a JSON file smaller than 2 MB.')
-      let payload
+      let payload: any
       try {
         payload = JSON.parse(await file.text())
       } catch {
         throw Error('This file is not valid JSON.')
       }
-      const rows = validate(payload?.version === 1 ? payload.periods : payload, date, 0)
-      const obs = validateObservations(payload?.version === 1 ? (payload.observations ?? []) : [], date, 0)
-      const notes = payload?.version === 1 && payload.notes && typeof payload.notes === 'object' ? payload.notes : {}
+      const rows: Period[] = validate(payload?.version === 1 ? payload.periods : payload, date, 0)
+      const obs: Observation[] = validateObservations(
+        payload?.version === 1 ? (payload.observations ?? []) : [],
+        date,
+        0,
+      )
+      const notes: Record<string, string> =
+        payload?.version === 1 && payload.notes && typeof payload.notes === 'object' ? payload.notes : {}
       const dates = rows.map(p => p.start).concat(obs.map(o => o.day)).sort()
       const range = dates.length ? ` Dates run from ${dates[0]} to ${dates.at(-1)}.` : ' This file is empty.'
       setPending({
@@ -86,7 +138,7 @@ export default function DataView({ history, showEstimates, onToggleEstimates, on
         confirmLabel: 'Replace journal',
         danger: Boolean(periods.length || observations.length),
         action: () => {
-          save(history, rows, obs, notes)
+          save(history as unknown as LocalHistory, rows, obs, notes)
           setNote(`Imported ${counts(rows, obs)}.`)
           onReload()
         },
@@ -96,7 +148,7 @@ export default function DataView({ history, showEstimates, onToggleEstimates, on
 
   function handleRetention() {
     const apply = () => {
-      applyRetention(history, days)
+      applyRetention(history as unknown as LocalHistory, days)
       onReload()
       setNote(days ? `Auto-delete set to ${days} days.` : 'Auto-delete is off.')
     }
@@ -123,7 +175,7 @@ export default function DataView({ history, showEstimates, onToggleEstimates, on
       observations,
       confirmLabel: 'Erase journal',
       action: () => {
-        wipe(history)
+        wipe(history as unknown as LocalHistory)
         setNote('Journal erased.')
         onReload()
       },
@@ -135,14 +187,26 @@ export default function DataView({ history, showEstimates, onToggleEstimates, on
       {error && <p role="alert">{error}</p>}
       {note && <p role="status">{note}</p>}
       <div className="card">
-        <Setting icon={HardDrive} title="On this device"
-          detail="Your journal is stored here without encryption. Anyone with access to this browser profile can read it. Clearing site data or losing this device can erase your journal.">
+        <Setting
+          icon={HardDrive}
+          title="On this device"
+          detail="Your journal is stored here without encryption. Anyone with access to this browser profile can read it. Clearing site data or losing this device can erase your journal."
+        >
           <span>{counts(periods, observations)}</span>
         </Setting>
-        <Setting icon={CalendarDays} title="Calendar estimates"
-          detail="Use logged dates to estimate your next period, fertile window and ovulation. These estimates are not for contraception.">
-          <button type="button" role="switch" aria-label="Calendar estimates" aria-checked={showEstimates}
-            className="estimate-switch-btn" onClick={onToggleEstimates}>
+        <Setting
+          icon={CalendarDays}
+          title="Calendar estimates"
+          detail="Use logged dates to estimate your next period, fertile window and ovulation. These estimates are not for contraception."
+        >
+          <button
+            type="button"
+            role="switch"
+            aria-label="Calendar estimates"
+            aria-checked={showEstimates}
+            className="estimate-switch-btn"
+            onClick={onToggleEstimates}
+          >
             {showEstimates ? 'On' : 'Off'}
             <span className={showEstimates ? 'switch on' : 'switch'} aria-hidden="true" />
           </button>
@@ -150,12 +214,22 @@ export default function DataView({ history, showEstimates, onToggleEstimates, on
       </div>
 
       <div className="card">
-        <Setting icon={Download} title="Export and import"
-          detail="Save a backup or replace your journal from a file. Keep exported JSON files private.">
-          <button type="button" className="btn-outline" disabled={busy} onClick={() => attempt(() => {
-            download(localJournalFile())
-            setNote('Export started. Check your downloads for eile.json.')
-          })}>
+        <Setting
+          icon={Download}
+          title="Export and import"
+          detail="Save a backup or replace your journal from a file. Keep exported JSON files private."
+        >
+          <button
+            type="button"
+            className="btn-outline"
+            disabled={busy}
+            onClick={() =>
+              attempt(() => {
+                download(localJournalFile())
+                setNote('Export started. Check your downloads for eile.json.')
+              })
+            }
+          >
             <Download size={15} /> Export JSON
           </button>
           <label className="btn-outline import">
@@ -163,15 +237,25 @@ export default function DataView({ history, showEstimates, onToggleEstimates, on
             <input type="file" accept=".json,application/json" disabled={busy} onChange={handleImportFile} />
           </label>
         </Setting>
-        <Setting icon={TimerReset} title="Auto-delete"
-          detail="Remove older entries based on their last recorded day. Eile checks when you open or resume the app and at midnight while open.">
+        <Setting
+          icon={TimerReset}
+          title="Auto-delete"
+          detail="Remove older entries based on their last recorded day. Eile checks when you open or resume the app and at midnight while open."
+        >
           <SegmentedControl label="Retention window" value={days} onChange={setDays} options={RETENTION_OPTIONS} />
-          {days !== history.days && <button type="button" className="primary" disabled={busy} onClick={handleRetention}>
-            {days ? 'Preview' : 'Turn off'}
-          </button>}
+          {days !== history.days && (
+            <button type="button" className="primary" disabled={busy} onClick={handleRetention}>
+              {days ? 'Preview' : 'Turn off'}
+            </button>
+          )}
         </Setting>
         <Setting icon={Trash2} title="Erase journal" detail="Review your periods and daily logs before deleting them.">
-          <button type="button" className="danger-outline" disabled={busy || (!periods.length && !observations.length)} onClick={handleEraseJournal}>
+          <button
+            type="button"
+            className="danger-outline"
+            disabled={busy || (!periods.length && !observations.length)}
+            onClick={handleEraseJournal}
+          >
             Erase journal
           </button>
         </Setting>

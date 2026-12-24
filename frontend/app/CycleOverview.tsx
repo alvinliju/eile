@@ -1,8 +1,27 @@
 import { useMemo } from 'react'
 import { AlertTriangle, CheckCircle2, ChevronRight } from 'lucide-react'
-import { computeCycleInsights, getCycleFertileWindow } from './dayIndex.js'
+import { computeCycleInsights, getCycleFertileWindow } from './dayIndex'
+import type { HistoryState } from './types'
 
-function formatShort(isoDay) {
+interface TrendPoint {
+  start: string
+  days: number
+  outside: boolean
+}
+
+interface StatusBadgeProps {
+  status?: string | null
+  typicalLabel?: string
+  outsideLabel?: string
+}
+
+export interface CycleOverviewProps {
+  history: HistoryState
+  showEstimates?: boolean
+  onOpenCycleHistory: (start: string | null) => void
+}
+
+function formatShort(isoDay: string): string {
   return new Date(isoDay + 'T00:00:00Z').toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -10,7 +29,11 @@ function formatShort(isoDay) {
   })
 }
 
-function StatusBadge({ status, typicalLabel = 'Typical', outsideLabel = 'Outside range' }) {
+function StatusBadge({
+  status,
+  typicalLabel = 'Typical',
+  outsideLabel = 'Outside range',
+}: StatusBadgeProps) {
   if (!status) return null
   const isOk = status === 'typical' || status === 'regular'
   return (
@@ -21,7 +44,7 @@ function StatusBadge({ status, typicalLabel = 'Typical', outsideLabel = 'Outside
   )
 }
 
-function CycleTrendChart({ points }) {
+function CycleTrendChart({ points }: { points: TrendPoint[] }) {
   if (points.length < 2) {
     return (
       <p className="empty-note">
@@ -39,8 +62,8 @@ function CycleTrendChart({ points }) {
 
   const minVal = Math.min(18, ...points.map(p => p.days)) - 2
   const maxVal = Math.max(38, ...points.map(p => p.days)) + 2
-  const yFor = val => padY + ((maxVal - val) / (maxVal - minVal)) * plotH
-  const xFor = idx =>
+  const yFor = (val: number) => padY + ((maxVal - val) / (maxVal - minVal)) * plotH
+  const xFor = (idx: number) =>
     points.length === 1
       ? padX + plotW / 2
       : padX + (idx / (points.length - 1)) * plotW
@@ -105,7 +128,11 @@ function CycleTrendChart({ points }) {
   )
 }
 
-export default function CycleOverview({ history, showEstimates = true, onOpenCycleHistory }) {
+export default function CycleOverview({
+  history,
+  showEstimates = true,
+  onOpenCycleHistory,
+}: CycleOverviewProps) {
   const insights = useMemo(
     () => computeCycleInsights(history.periods, history.date),
     [history.periods, history.date],

@@ -4,14 +4,19 @@
 const IV_BYTES = 12
 const KEY_BYTES = 32
 
-function ensureSubtle() {
+export interface EncryptedPayload {
+  ciphertext: string
+  iv: string
+}
+
+function ensureSubtle(): SubtleCrypto {
   if (typeof globalThis.crypto === 'undefined' || !globalThis.crypto.subtle) {
     throw new Error('Browser encryption (Web Crypto) requires a secure HTTPS or localhost connection.')
   }
   return globalThis.crypto.subtle
 }
 
-export function bytesToBase64Url(bytes) {
+export function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = ''
   for (let i = 0; i < bytes.length; i++) {
     binary += String.fromCharCode(bytes[i])
@@ -19,14 +24,14 @@ export function bytesToBase64Url(bytes) {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
-export function base64UrlToBytes(b64) {
+export function base64UrlToBytes(b64: string): Uint8Array<ArrayBuffer> {
   if (typeof b64 !== 'string' || !b64.length) {
     throw new Error('Invalid encoded data.')
   }
   const normalized = b64.replace(/-/g, '+').replace(/_/g, '/')
   const padLen = (4 - (normalized.length % 4)) % 4
   const padded = normalized + '='.repeat(padLen)
-  let binary
+  let binary: string
   try {
     binary = atob(padded)
   } catch {
@@ -39,7 +44,7 @@ export function base64UrlToBytes(b64) {
   return bytes
 }
 
-async function importAesKey(keyB64, usages) {
+async function importAesKey(keyB64: string, usages: KeyUsage[]): Promise<CryptoKey> {
   const subtle = ensureSubtle()
   const raw = base64UrlToBytes(keyB64)
   if (raw.length !== KEY_BYTES) {
@@ -51,7 +56,7 @@ async function importAesKey(keyB64, usages) {
 /**
  * Generate a random 256-bit AES-GCM key exported as a 43-char base64url string.
  */
-export async function generateShareKey() {
+export async function generateShareKey(): Promise<string> {
   const subtle = ensureSubtle()
   const key = await subtle.generateKey(
     { name: 'AES-GCM', length: 256 },
@@ -66,7 +71,7 @@ export async function generateShareKey() {
  * Encrypt a JSON-serializable object with AES-256-GCM and a fresh 12-byte IV.
  * Returns { ciphertext: base64url, iv: base64url }.
  */
-export async function encryptJson(obj, keyB64) {
+export async function encryptJson(obj: unknown, keyB64: string): Promise<EncryptedPayload> {
   const subtle = ensureSubtle()
   const key = await importAesKey(keyB64, ['encrypt'])
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(IV_BYTES))
@@ -82,7 +87,7 @@ export async function encryptJson(obj, keyB64) {
  * Decrypt an AES-256-GCM { ciphertext, iv } payload with a base64url key and parse JSON.
  * Throws a friendly error on bad key, tampering, or malformed data.
  */
-export async function decryptJson({ ciphertext, iv }, keyB64) {
+export async function decryptJson<T = unknown>({ ciphertext, iv }: EncryptedPayload, keyB64: string): Promise<T> {
   const subtle = ensureSubtle()
   try {
     const key = await importAesKey(keyB64, ['decrypt'])
@@ -93,7 +98,7 @@ export async function decryptJson({ ciphertext, iv }, keyB64) {
     const cipherBytes = base64UrlToBytes(ciphertext)
     const decrypted = await subtle.decrypt({ name: 'AES-GCM', iv: ivBytes }, key, cipherBytes)
     const text = new TextDecoder().decode(decrypted)
-    return JSON.parse(text)
+    return JSON.parse(text) as T
   } catch {
     throw new Error('Could not decrypt this share. The link may be incomplete, damaged, or invalid.')
   }

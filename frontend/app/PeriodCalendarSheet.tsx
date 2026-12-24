@@ -1,17 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronUp } from 'lucide-react'
-import { shiftMonth } from './dates.js'
+import { shiftMonth } from './dates'
 import {
   computeProjectedContinuationDays,
   daysSetToPeriods,
   periodsToDaySet,
-} from './dayIndex.js'
-import { save } from './storage.js'
-import { deletePeriod, writePeriod } from './journal.js'
+} from './dayIndex'
+import { save } from './storage'
+import { deletePeriod, writePeriod } from './journal'
+import type { HistoryState } from './types'
 
 const WEEKDAYS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
 
-function buildMonthGrid(month) {
+interface MonthGridDay {
+  num: number
+  iso: string
+}
+
+interface MonthGrid {
+  month: string
+  label: string
+  offset: number
+  days: MonthGridDay[]
+}
+
+function buildMonthGrid(month: string): MonthGrid {
   const first = new Date(month + '-01T00:00:00Z')
   const last = new Date(first)
   last.setUTCMonth(last.getUTCMonth() + 1, 0)
@@ -27,21 +40,30 @@ function buildMonthGrid(month) {
   }
 }
 
+export interface PeriodCalendarSheetProps {
+  history: HistoryState
+  server?: boolean
+  showEstimates?: boolean
+  onClose: () => void
+  onReload: () => void | Promise<void>
+}
+
 export default function PeriodCalendarSheet({
   history,
   server,
   showEstimates = true,
   onClose,
   onReload,
-}) {
+}: PeriodCalendarSheetProps) {
+  void showEstimates
   const currentMonth = history.date.slice(0, 7)
   const [monthsBack, setMonthsBack] = useState(5)
-  const [checked, setChecked] = useState(() => periodsToDaySet(history.periods))
+  const [checked, setChecked] = useState<Set<string>>(() => periodsToDaySet(history.periods))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const submitting = useRef(false)
-  const currentMonthRef = useRef(null)
-  const headingRef = useRef(null)
+  const currentMonthRef = useRef<HTMLElement | null>(null)
+  const headingRef = useRef<HTMLHeadingElement | null>(null)
 
   useEffect(() => {
     headingRef.current?.focus()
@@ -49,7 +71,7 @@ export default function PeriodCalendarSheet({
   }, [])
 
   useEffect(() => {
-    function onKeyDown(event) {
+    function onKeyDown(event: KeyboardEvent) {
       if (event.key === 'Escape' && !busy) onClose()
     }
     window.addEventListener('keydown', onKeyDown)
@@ -65,14 +87,14 @@ export default function PeriodCalendarSheet({
   )
 
   const months = useMemo(() => {
-    const list = []
+    const list: MonthGrid[] = []
     for (let i = monthsBack; i >= 0; i--) {
       list.push(buildMonthGrid(shiftMonth(currentMonth, -i)))
     }
     return list
   }, [currentMonth, monthsBack])
 
-  function toggleDay(iso) {
+  function toggleDay(iso: string) {
     setChecked(prev => {
       const next = new Set(prev)
       if (next.has(iso)) next.delete(iso)
@@ -111,7 +133,7 @@ export default function PeriodCalendarSheet({
       await onReload()
       onClose()
     } catch (err) {
-      setError(err.message)
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       submitting.current = false
       setBusy(false)

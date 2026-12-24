@@ -1,6 +1,18 @@
-import { useRef } from 'react'
+import { useRef, type ReactNode, type Ref } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
+
+export interface PanelProps {
+  title: ReactNode
+  subtitle?: ReactNode
+  open?: boolean
+  busy?: boolean
+  error?: string
+  onClose?: () => void
+  footer?: ReactNode
+  contentRef?: Ref<HTMLDivElement>
+  children?: ReactNode
+}
 
 /**
  * Responsive side panel (desktop drawer, mobile full-height sheet).
@@ -16,8 +28,8 @@ export default function Panel({
   footer,
   contentRef,
   children,
-}) {
-  const trigger = useRef(document.activeElement)
+}: PanelProps) {
+  const trigger = useRef<Element | null>(document.activeElement)
 
   return (
     <Dialog.Root open={open} onOpenChange={next => { if (!next && !busy) onClose?.() }}>
@@ -29,7 +41,7 @@ export default function Panel({
           aria-describedby={undefined}
           onCloseAutoFocus={event => {
             event.preventDefault()
-            trigger.current?.focus()
+            ;(trigger.current as HTMLElement | null)?.focus()
           }}
         >
           <header className="panel-head">

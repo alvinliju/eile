@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import moodCalm from './assets/icons/mood_calm.webp'
 import moodHappy from './assets/icons/mood_happy.webp'
 import moodEnergetic from './assets/icons/mood_energetic.webp'
@@ -13,7 +14,7 @@ import sleepPoor from './assets/icons/sleep_poor.webp'
 import energyHigh from './assets/icons/energy_high.webp'
 import energyLow from './assets/icons/energy_low.webp'
 
-export const IMAGE_ICONS = {
+export const IMAGE_ICONS: Record<string, string> = {
   mood_calm: moodCalm,
   mood_happy: moodHappy,
   mood_energetic: moodEnergetic,
@@ -30,7 +31,7 @@ export const IMAGE_ICONS = {
   energy_low: energyLow,
 }
 
-const SVG_ICONS = {
+const SVG_ICONS: Record<string, ReactNode> = {
   // Menstrual flow — soft pastel coral/rose matte droplets
   flow_light: (
     <g>
@@ -336,11 +337,17 @@ const SVG_ICONS = {
   ),
 }
 
-export function hasSoftIcon(kind) {
+export function hasSoftIcon(kind: string): boolean {
   return Boolean(IMAGE_ICONS[kind] || SVG_ICONS[kind])
 }
 
-export default function SoftIcon({ kind, size = 38, className = '' }) {
+export interface SoftIconProps {
+  kind: string
+  size?: number
+  className?: string
+}
+
+export default function SoftIcon({ kind, size = 38, className = '' }: SoftIconProps) {
   if (IMAGE_ICONS[kind]) {
     return (
       <img

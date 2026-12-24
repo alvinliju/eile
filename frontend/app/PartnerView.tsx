@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Check, ClipboardCopy, Eye, Link2, Lock, ShieldCheck, Trash2, Users } from 'lucide-react'
 import {
   acceptPartnerInvite,
@@ -6,9 +6,39 @@ import {
   listPartnerShares,
   revokePartnerShare,
   updatePartnerSharePeriods,
-} from './journal.js'
+} from './journal'
+import type { HistoryState, Period } from './types'
 
-function formatShort(isoDay) {
+interface OutgoingPartnerShare {
+  id: string
+  state: string
+  revision: number
+  period_ids: string[]
+}
+
+interface IncomingPartnerShare {
+  id: string
+  periods: Period[]
+}
+
+interface PartnerSharesResponse {
+  outgoing: OutgoingPartnerShare[]
+  incoming: IncomingPartnerShare[]
+}
+
+interface CreatedPartnerInvite {
+  id: string
+  invite_url?: string
+}
+
+export interface PartnerViewProps {
+  history: HistoryState
+  server: boolean
+  pendingInviteToken?: string
+  onClearPendingInvite?: () => void
+}
+
+function formatShort(isoDay: string): string {
   return new Date(isoDay + 'T00:00:00Z').toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -16,7 +46,7 @@ function formatShort(isoDay) {
   })
 }
 
-function extractToken(raw) {
+function extractToken(raw: string): string {
   const trimmed = raw.trim()
   const marker = '#partner-invite='
   const idx = trimmed.indexOf(marker)
@@ -29,17 +59,17 @@ export default function PartnerView({
   server,
   pendingInviteToken = '',
   onClearPendingInvite,
-}) {
+}: PartnerViewProps) {
   const recentPeriods = useMemo(() => history.periods.slice(0, 6), [history.periods])
-  const [selectedKeys, setSelectedKeys] = useState(
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(
     () => new Set(recentPeriods.slice(0, 3).map(p => p.id ?? p.start)),
   )
-  const [shares, setShares] = useState({ outgoing: [], incoming: [] })
+  const [shares, setShares] = useState<PartnerSharesResponse>({ outgoing: [], incoming: [] })
   const [loading, setLoading] = useState(server)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
-  const [createdInvite, setCreatedInvite] = useState(null)
+  const [createdInvite, setCreatedInvite] = useState<CreatedPartnerInvite | null>(null)
   const [copied, setCopied] = useState(false)
   const [inviteInput, setInviteInput] = useState(pendingInviteToken)
   const submitting = useRef(false)
@@ -51,13 +81,13 @@ export default function PartnerView({
   async function refreshShares() {
     if (!server) return
     try {
-      const data = await listPartnerShares()
+      const data: PartnerSharesResponse = await listPartnerShares()
       setShares(data)
       if (data.outgoing.length > 0) {
         setSelectedKeys(new Set(data.outgoing[0].period_ids))
       }
     } catch (err) {
-      setError(err.message)
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       setLoading(false)
     }
@@ -67,7 +97,7 @@ export default function PartnerView({
     refreshShares()
   }, [server])
 
-  async function run(action) {
+  async function run(action: () => Promise<void> | void) {
     if (submitting.current) return
     submitting.current = true
     setBusy(true)
@@ -76,14 +106,14 @@ export default function PartnerView({
     try {
       await action()
     } catch (err) {
-      setError(err.message)
+      setError(err instanceof Error ? err.message : String(err))
     } finally {
       submitting.current = false
       setBusy(false)
     }
   }
 
-  function togglePeriod(key) {
+  function togglePeriod(key: string) {
     setSelectedKeys(prev => {
       const next = new Set(prev)
       if (next.has(key)) next.delete(key)
@@ -94,18 +124,18 @@ export default function PartnerView({
 
   const activeOutgoing = shares.outgoing[0] ?? null
   const sharedPreview = recentPeriods.filter(p => selectedKeys.has(p.id ?? p.start))
-  const selectedIds = sharedPreview.map(p => p.id).filter(Boolean)
+  const selectedIds = sharedPreview.map(p => p.id).filter((id): id is string => Boolean(id))
 
   function handleCreateInvite() {
     run(async () => {
-      const created = await createPartnerShare(selectedIds)
+      const created: CreatedPartnerInvite = await createPartnerShare(selectedIds)
       setCreatedInvite(created)
       setNote('Single-use invite link created (valid for 24 hours).')
       await refreshShares()
     })
   }
 
-  function handleUpdateShare(share) {
+  function handleUpdateShare(share: OutgoingPartnerShare) {
     run(async () => {
       await updatePartnerSharePeriods(share.id, selectedIds, share.revision)
       setNote('Updated shared period dates.')
@@ -113,7 +143,7 @@ export default function PartnerView({
     })
   }
 
-  function handleRevoke(shareId, isIncoming = false) {
+  function handleRevoke(shareId: string, isIncoming = false) {
     run(async () => {
       await revokePartnerShare(shareId)
       if (createdInvite?.id === shareId) setCreatedInvite(null)
@@ -122,7 +152,7 @@ export default function PartnerView({
     })
   }
 
-  function handleAcceptInvite(event) {
+  function handleAcceptInvite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const token = extractToken(inviteInput)
     if (!token) return
@@ -135,7 +165,7 @@ export default function PartnerView({
     })
   }
 
-  async function handleCopyInvite(url) {
+  async function handleCopyInvite(url: string) {
     try {
       await navigator.clipboard.writeText(url)
       setCopied(true)
@@ -283,7 +313,7 @@ export default function PartnerView({
                 <button
                   type="button"
                   className="btn-outline"
-                  onClick={() => handleCopyInvite(createdInvite.invite_url)}
+                  onClick={() => handleCopyInvite(createdInvite.invite_url!)}
                 >
                   {copied ? <Check size={14} /> : <ClipboardCopy size={14} />}
                   <span>{copied ? 'Copied' : 'Copy'}</span>

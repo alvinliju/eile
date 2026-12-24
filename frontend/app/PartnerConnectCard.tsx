@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Check, Copy, Lock, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
-import SegmentedControl from './ui/SegmentedControl.jsx'
+import SegmentedControl from './ui/SegmentedControl'
 import {
   buildShareUrl,
   createPartnerShare,
@@ -8,7 +8,13 @@ import {
   readPartnerShare,
   revokePartnerShare,
   syncPartnerShare,
-} from './partnerShare.js'
+} from './partnerShare'
+import type { HistoryState, PartnerShareOptions, PartnerShareRecord } from './types'
+
+export interface PartnerConnectCardProps {
+  history: HistoryState
+  showEstimates: boolean
+}
 
 const EXPIRY_OPTIONS = [
   { value: 30, label: '30 days' },
@@ -16,7 +22,7 @@ const EXPIRY_OPTIONS = [
   { value: 0, label: 'Until I revoke' },
 ]
 
-function formatTimestamp(ts) {
+function formatTimestamp(ts: number | string | null | undefined): string {
   if (!ts) return ''
   const value = typeof ts === 'number' && ts < 1e12 ? ts * 1000 : ts
   const date = new Date(value)
@@ -24,10 +30,12 @@ function formatTimestamp(ts) {
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
-export default function PartnerConnectCard({ history, showEstimates }) {
-  const [record, setRecord] = useState(readPartnerShare)
-  const [options, setOptions] = useState(() => record?.options ?? DEFAULT_SHARE_OPTIONS)
-  const [ttlDays, setTtlDays] = useState(() => record?.ttlDays ?? 30)
+export default function PartnerConnectCard({ history, showEstimates }: PartnerConnectCardProps) {
+  const [record, setRecord] = useState<PartnerShareRecord | null>(readPartnerShare)
+  const [options, setOptions] = useState<PartnerShareOptions>(
+    () => record?.options ?? DEFAULT_SHARE_OPTIONS,
+  )
+  const [ttlDays, setTtlDays] = useState<number>(() => record?.ttlDays ?? 30)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
@@ -48,16 +56,24 @@ export default function PartnerConnectCard({ history, showEstimates }) {
     ),
   )
 
-  function toggleOption(key) {
-    const next = { ...options, [key]: !options[key] }
+  function toggleOption(key: keyof PartnerShareOptions) {
+    const next: PartnerShareOptions = { ...options, [key]: !options[key] }
     setOptions(next)
     setError('')
     setStatus('')
     if (record && !busy) {
       setBusy(true)
       syncPartnerShare(history, showEstimates, next, ttlDays)
-        .then(updated => { if (updated) { setRecord(updated); setStatus('Synced automatically.') } })
-        .catch(err => { setRecord(readPartnerShare()); setError(err.message || 'Could not sync changes.') })
+        .then(updated => {
+          if (updated) {
+            setRecord(updated)
+            setStatus('Synced automatically.')
+          }
+        })
+        .catch(err => {
+          setRecord(readPartnerShare())
+          setError(err instanceof Error && err.message ? err.message : 'Could not sync changes.')
+        })
         .finally(() => setBusy(false))
     }
   }
@@ -73,7 +89,7 @@ export default function PartnerConnectCard({ history, showEstimates }) {
       setRecord(created)
       setStatus('Encrypted share link created. Copy and send it privately to your partner.')
     } catch (err) {
-      setError(err.message || 'Could not create an encrypted share link.')
+      setError(err instanceof Error && err.message ? err.message : 'Could not create an encrypted share link.')
     } finally {
       setBusy(false)
     }
@@ -93,7 +109,7 @@ export default function PartnerConnectCard({ history, showEstimates }) {
       }
     } catch (err) {
       setRecord(readPartnerShare())
-      setError(err.message || 'Could not sync your encrypted snapshot.')
+      setError(err instanceof Error && err.message ? err.message : 'Could not sync your encrypted snapshot.')
     } finally {
       setBusy(false)
     }
@@ -123,7 +139,7 @@ export default function PartnerConnectCard({ history, showEstimates }) {
       setCopied(false)
       setStatus('Share revoked. The link no longer works.')
     } catch (err) {
-      setError(err.message || 'Could not revoke this share right now.')
+      setError(err instanceof Error && err.message ? err.message : 'Could not revoke this share right now.')
     } finally {
       setBusy(false)
     }
@@ -205,7 +221,7 @@ export default function PartnerConnectCard({ history, showEstimates }) {
         <SegmentedControl
           label="Link expiry"
           value={ttlDays}
-          onChange={value => {
+          onChange={(value: number) => {
             setTtlDays(value)
             setError('')
             setStatus('')

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, CircleDot, Droplet, Droplets, Plus } from 'lucide-react'
-import { daysBetween, formatDay, offsetDay, shiftMonth } from './dates.js'
+import { Check, ChevronLeft, ChevronRight, CircleDot, Droplet, Droplets, Plus, type LucideIcon } from 'lucide-react'
+import { daysBetween, formatDay, offsetDay, shiftMonth } from './dates'
 import {
   computeCycleEstimates,
   computeProjectedContinuationDays,
@@ -8,11 +8,19 @@ import {
   getCycleFertileWindow,
   getDayState,
   periodsToDaySet,
-} from './dayIndex.js'
-import { save } from './storage.js'
-import { DailyLog } from './TodayView.jsx'
+  type DayIndexEntry,
+} from './dayIndex'
+import { save } from './storage'
+import { DailyLog } from './TodayView'
+import type { HistoryState, Observation } from './types'
 
-const FLOW_TILES = [
+interface FlowTile {
+  kind: string
+  label: string
+  icon: LucideIcon
+}
+
+const FLOW_TILES: FlowTile[] = [
   { kind: 'flow_light', label: 'Light', icon: Droplet },
   { kind: 'flow_medium', label: 'Medium', icon: Droplets },
   { kind: 'flow_heavy', label: 'Heavy', icon: Droplets },
@@ -20,22 +28,49 @@ const FLOW_TILES = [
 ]
 const FLOW_INTENSITY = new Set(['flow_light', 'flow_medium', 'flow_heavy'])
 
-function toneForCategory(catId) {
+function toneForCategory(catId: string): string {
   if (catId === 'flow' || catId === 'symptoms') return 'dot-rose'
   if (catId === 'mood' || catId === 'energy') return 'dot-amber'
   return 'dot-teal'
 }
 
-export default function Calendar(props) {
+interface AutoSpan {
+  start: string
+  end: string
+  days: string[]
+}
+
+interface CloseGap {
+  from: string
+  to: string
+  spanStart: string
+  spanEnd: string
+  gapDays: number
+}
+
+export interface CalendarProps {
+  day: string
+  dayIndex: Map<string, DayIndexEntry>
+  setDay: (date: string) => void
+  history: HistoryState
+  logPeriod: () => void
+  logDay: (category?: string) => void
+  showEstimates: boolean
+  editingPeriods?: boolean
+  onCancelEditPeriods?: () => void
+  onSavedPeriods?: () => void
+}
+
+export default function Calendar(props: CalendarProps) {
   const {
     day, dayIndex, setDay, history, logPeriod, showEstimates,
     editingPeriods = false, onCancelEditPeriods, onSavedPeriods,
   } = props
-  const [month, change] = useState(day.slice(0, 7))
-  const [draft, setDraft] = useState(() => periodsToDaySet(history.periods))
-  const [draftObs, setDraftObs] = useState(() => history.observations ?? [])
-  const [activeEditDay, setActiveEditDay] = useState(null)
-  const [lastAutoSpan, setLastAutoSpan] = useState(null)
+  const [month, change] = useState<string>(day.slice(0, 7))
+  const [draft, setDraft] = useState<Set<string>>(() => periodsToDaySet(history.periods))
+  const [draftObs, setDraftObs] = useState<Observation[]>(() => history.observations ?? [])
+  const [activeEditDay, setActiveEditDay] = useState<string | null>(null)
+  const [lastAutoSpan, setLastAutoSpan] = useState<AutoSpan | null>(null)
   const [error, setError] = useState('')
   const typicalPeriodDays = history.summary?.average_duration_days
     ? Math.max(1, Math.round(history.summary.average_duration_days))
@@ -52,7 +87,7 @@ export default function Calendar(props) {
   }, [editingPeriods, history.periods, history.observations])
 
   const kindTone = useMemo(() => {
-    const map = new Map()
+    const map = new Map<string, string>()
     for (const cat of history.catalog ?? []) {
       const tone = toneForCategory(cat.id)
       for (const item of cat.items) map.set(item.kind, tone)
@@ -75,12 +110,12 @@ export default function Calendar(props) {
   }, [editingPeriods, showEstimates, history.periods, history.summary, history.date])
 
   const { fertileDays, ovulationDays } = useMemo(() => {
-    const fertile = new Set()
-    const ovulation = new Set()
+    const fertile = new Set<string>()
+    const ovulation = new Set<string>()
     if (editingPeriods || !showEstimates || !history.periods.length) {
       return { fertileDays: fertile, ovulationDays: ovulation }
     }
-    const addWindow = win => {
+    const addWindow = (win: ReturnType<typeof getCycleFertileWindow>) => {
       if (!win) return
       ovulation.add(win.ovulationDay)
       const span = daysBetween(win.fertileStart, win.fertileEnd)
@@ -103,7 +138,7 @@ export default function Calendar(props) {
     return { fertileDays: fertile, ovulationDays: ovulation }
   }, [editingPeriods, showEstimates, history.periods, history.date])
 
-  function move(amount) {
+  function move(amount: number) {
     const target = shiftMonth(month, amount)
     change(target)
     if (editingPeriods) return
@@ -115,7 +150,7 @@ export default function Calendar(props) {
     }
   }
 
-  function togglePeriodDay(date) {
+  function togglePeriodDay(date: string) {
     if (date > history.date) return
     setError('')
     setDraft(prev => {
@@ -134,7 +169,7 @@ export default function Calendar(props) {
         return next
       }
       // Fresh period tap: pre-select typical period length (up to today, stopping before existing marks)
-      const added = []
+      const added: string[] = []
       for (let i = 0; i < typicalPeriodDays; i++) {
         const candidate = offsetDay(date, i)
         if (candidate > history.date) break
@@ -147,7 +182,7 @@ export default function Calendar(props) {
     })
   }
 
-  function toggleFlowForActiveDay(kind) {
+  function toggleFlowForActiveDay(kind: string) {
     if (!activeEditDay || activeEditDay > history.date) return
     setError('')
     setDraftObs(prev => {
@@ -175,7 +210,7 @@ export default function Calendar(props) {
   // Detect short gaps (2-10 days apart) between marked period days so tapping e.g. Dec 16 & Dec 21
   // offers a one-tap "Fill Dec 16 – Dec 21" helper instead of silently creating a 5-day cycle.
   const draftPeriods = editingPeriods ? daysSetToPeriods(draft) : []
-  let closeGap = null
+  let closeGap: CloseGap | null = null
   for (let i = 0; i < draftPeriods.length - 1; i++) {
     const newer = draftPeriods[i]
     const older = draftPeriods[i + 1]
@@ -189,11 +224,12 @@ export default function Calendar(props) {
 
   function fillCloseGap() {
     if (!closeGap) return
+    const gap = closeGap
     setDraft(prev => {
       const next = new Set(prev)
-      const total = daysBetween(closeGap.from, closeGap.to)
+      const total = daysBetween(gap.from, gap.to)
       for (let i = 1; i < total; i++) {
-        const candidate = offsetDay(closeGap.from, i)
+        const candidate = offsetDay(gap.from, i)
         if (candidate <= history.date) next.add(candidate)
       }
       return next
@@ -206,7 +242,7 @@ export default function Calendar(props) {
       setError('')
       onSavedPeriods?.()
     } catch (err) {
-      setError(err.message)
+      setError(err instanceof Error ? err.message : String(err))
     }
   }
 
@@ -333,7 +369,7 @@ export default function Calendar(props) {
                 </button>
               </div>
             )}
-            {showFlowRow && (
+            {showFlowRow && activeEditDay && (
               <div className="edit-flow-card" role="group" aria-label={`Period flow for ${formatDay(activeEditDay)}`}>
                 <div className="edit-flow-head">
                   <strong>Period flow</strong>

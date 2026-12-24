@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import {
   Activity,
   Check,
@@ -11,34 +11,107 @@ import {
   Smile,
   Thermometer,
   Waves,
+  type LucideIcon,
 } from 'lucide-react'
-import SegmentedControl from './ui/SegmentedControl.jsx'
-import { DEFAULT_CATALOG, formatObservation } from './catalog.js'
+import SegmentedControl from './ui/SegmentedControl'
+import { DEFAULT_CATALOG, formatObservation } from './catalog'
 import './insights.css'
-import { daysBetween } from './dates.js'
+import { daysBetween } from './dates'
 import {
   computeCycleInsights,
   computeFineGrainedInsights,
   computePatternCards,
   getCycleFertileWindow,
-} from './dayIndex.js'
+} from './dayIndex'
+import type { HistoryState, Observation, Period } from './types'
 
-const categoryIcons = {
+interface CycleRow {
+  start: string
+  end: string | null
+  hasKnownEnd: boolean
+  durationDays: number
+  cycleLengthDays: number
+  cycleEnd: string
+  year: string
+  isCurrent: boolean
+}
+
+interface FertileWindow {
+  ovulationIdx: number
+  fertileStartIdx: number
+  fertileEndIdx: number
+  ovulationDay: string
+  fertileStart: string
+  fertileEnd: string
+}
+
+interface PatternCell {
+  day: string
+  cycleDay: number
+  inBounds: boolean
+  isPeriod: boolean
+  isFertile: boolean
+  isOvulation: boolean
+  hasMatch: boolean
+  hasOtherLog: boolean
+  isUnlogged: boolean
+}
+
+interface PatternRow {
+  start: string
+  label: string
+  subtitle: string
+  isCurrent: boolean
+  cells: PatternCell[]
+}
+
+interface PatternCard {
+  kind: string
+  label: string
+  categoryId: string
+  count: number
+  cyclesMatched: number
+  totalCycles: number
+  anchorLabel: string
+  summary: string
+  rows: PatternRow[]
+}
+
+interface BbtPoint {
+  day: string
+  value: number
+  cycleDay: number | null
+}
+
+interface StatusPillProps {
+  status?: string | null
+  labels: Record<string, string>
+}
+
+export interface HistoryViewProps {
+  history: HistoryState
+  showEstimates?: boolean
+  onSelectDay?: (day: string) => void
+  onOpenCycleHistory?: (start: string | null) => void
+  onLogPeriod?: () => void
+}
+
+const categoryIcons: Record<string, LucideIcon> = {
   symptoms: Activity,
   mood: Smile,
   energy: Moon,
   digestion: Waves,
 }
 
-const duration = days => (days === 1 ? '1 day' : `${days} days`)
+const duration = (days: number): string => (days === 1 ? '1 day' : `${days} days`)
 
-function addDays(isoDay, offset) {
+function addDays(isoDay: string, offset: number): string {
   const d = new Date(isoDay + 'T00:00:00Z')
   d.setUTCDate(d.getUTCDate() + offset)
   return d.toISOString().slice(0, 10)
 }
 
-function formatShort(isoDay) {
+function formatShort(isoDay: string): string {
   return new Date(isoDay + 'T00:00:00Z').toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -46,7 +119,7 @@ function formatShort(isoDay) {
   })
 }
 
-function buildAllCycles(periods = [], today) {
+function buildAllCycles(periods: Period[] = [], today: string): CycleRow[] {
   return periods.map((period, idx) => {
     const nextNewer = idx > 0 ? periods[idx - 1] : null
     const durationDays = period.end ? daysBetween(period.start, period.end) + 1 : 1
@@ -67,7 +140,7 @@ function buildAllCycles(periods = [], today) {
   })
 }
 
-function StatusPill({ status, labels }) {
+function StatusPill({ status, labels }: StatusPillProps) {
   if (!status) return <span className="status-badge neutral">Needs more logs</span>
   if (status === 'typical' || status === 'regular') {
     return (
@@ -79,7 +152,13 @@ function StatusPill({ status, labels }) {
   return <span className="status-badge warn">{labels[status]}</span>
 }
 
-function PatternCardRail({ cards, showEstimates }) {
+function PatternCardRail({
+  cards,
+  showEstimates,
+}: {
+  cards: PatternCard[]
+  showEstimates: boolean
+}) {
   const [idx, setIdx] = useState(0)
   if (!cards.length) return null
 
@@ -219,7 +298,13 @@ function PatternCardRail({ cards, showEstimates }) {
   )
 }
 
-function DetailedCycleTrendChart({ cycles, medianCycle }) {
+function DetailedCycleTrendChart({
+  cycles,
+  medianCycle,
+}: {
+  cycles: CycleRow[]
+  medianCycle: number | null
+}) {
   const points = cycles
     .filter(c => !c.isCurrent)
     .slice(0, 12)
@@ -247,8 +332,8 @@ function DetailedCycleTrendChart({ cycles, medianCycle }) {
 
   const minVal = Math.min(18, ...points.map(p => p.days)) - 2
   const maxVal = Math.max(38, ...points.map(p => p.days)) + 2
-  const yFor = val => padY + ((maxVal - val) / (maxVal - minVal)) * plotH
-  const xFor = idx => padX + (idx / (points.length - 1)) * plotW
+  const yFor = (val: number) => padY + ((maxVal - val) / (maxVal - minVal)) * plotH
+  const xFor = (idx: number) => padX + (idx / (points.length - 1)) * plotW
 
   const bandTop = yFor(35)
   const bandBottom = yFor(21)
@@ -297,7 +382,7 @@ function DetailedCycleTrendChart({ cycles, medianCycle }) {
   )
 }
 
-function PeriodDurationChart({ cycles }) {
+function PeriodDurationChart({ cycles }: { cycles: CycleRow[] }) {
   const bars = cycles
     .filter(c => c.hasKnownEnd)
     .slice(0, 12)
@@ -318,7 +403,7 @@ function PeriodDurationChart({ cycles }) {
   const plotW = width - padX * 2
   const plotH = height - padY * 2
   const maxDays = Math.max(8, ...bars.map(b => b.durationDays))
-  const yFor = d => padY + ((maxDays - d) / maxDays) * plotH
+  const yFor = (d: number) => padY + ((maxDays - d) / maxDays) * plotH
 
   const bandTop = yFor(7)
   const bandBottom = yFor(2)
@@ -373,7 +458,7 @@ function PeriodDurationChart({ cycles }) {
   )
 }
 
-function BbtChart({ series, avgBbt }) {
+function BbtChart({ series, avgBbt }: { series: BbtPoint[]; avgBbt: number | null }) {
   if (series.length < 2) {
     return (
       <p className="empty-note">
@@ -395,8 +480,8 @@ function BbtChart({ series, avgBbt }) {
   const minVal = Math.floor((Math.min(...vals) - 0.15) * 10) / 10
   const maxVal = Math.ceil((Math.max(...vals) + 0.15) * 10) / 10
   const span = Math.max(0.4, maxVal - minVal)
-  const yFor = v => padY + ((maxVal - v) / span) * plotH
-  const xFor = idx => padX + (idx / (series.length - 1)) * plotW
+  const yFor = (v: number) => padY + ((maxVal - v) / span) * plotH
+  const xFor = (idx: number) => padX + (idx / (series.length - 1)) * plotW
 
   const coords = series.map((s, i) => ({ ...s, x: xFor(i), y: yFor(s.value) }))
   const pathD = coords.map((c, i) => (i === 0 ? `M ${c.x} ${c.y}` : `L ${c.x} ${c.y}`)).join(' ')
@@ -435,19 +520,36 @@ function BbtChart({ series, avgBbt }) {
 
 const MATRIX_MAX_DAYS = 42
 
-function matrixToneForCategory(categoryId) {
+function matrixToneForCategory(categoryId: string): 'warm' | 'rose' | 'indigo' | 'teal' {
   if (categoryId === 'mood' || categoryId === 'energy') return 'warm'
   if (categoryId === 'flow') return 'rose'
   if (categoryId === 'symptoms' || categoryId === 'digestion') return 'indigo'
   return 'teal'
 }
 
-function CycleDayMatrix({ row, observations, kindToCategory, fertile, showEstimates }) {
+interface CycleDayMatrixProps {
+  row: CycleRow
+  observations: Observation[]
+  kindToCategory: Map<string, string>
+  fertile: FertileWindow | null
+  showEstimates: boolean
+}
+
+function CycleDayMatrix({
+  row,
+  observations,
+  kindToCategory,
+  fertile,
+  showEstimates,
+}: CycleDayMatrixProps) {
   const totalDays = Math.min(row.cycleLengthDays, MATRIX_MAX_DAYS)
   const overflow = row.cycleLengthDays - totalDays
 
   const { obsRows } = useMemo(() => {
-    const byKind = new Map()
+    const byKind = new Map<
+      string,
+      { kind: string; label: string; tone: 'warm' | 'rose' | 'indigo' | 'teal'; days: Set<number> }
+    >()
     for (const obs of observations) {
       if (obs.day < row.start || obs.day > row.cycleEnd) continue
       const idx = daysBetween(row.start, obs.day)
@@ -480,7 +582,7 @@ function CycleDayMatrix({ row, observations, kindToCategory, fertile, showEstima
     [totalDays],
   )
 
-  const gridStyle = { '--matrix-cols': totalDays }
+  const gridStyle = { '--matrix-cols': totalDays } as CSSProperties
 
   return (
     <div className="cycle-matrix">
@@ -554,10 +656,10 @@ export default function HistoryView({
   onSelectDay,
   onOpenCycleHistory,
   onLogPeriod,
-}) {
-  const [historyScope, setHistoryScope] = useState('recent')
+}: HistoryViewProps) {
+  const [historyScope, setHistoryScope] = useState<'recent' | 'all'>('recent')
   const [showMatrix, setShowMatrix] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState<boolean | 'unavailable'>(false)
   const [includeSymptoms, setIncludeSymptoms] = useState(true)
   const [includeMoods, setIncludeMoods] = useState(false)
   const [includeNotes, setIncludeNotes] = useState(false)
@@ -565,7 +667,7 @@ export default function HistoryView({
   const { periods, observations = [], date, catalog = DEFAULT_CATALOG, notes } = history
 
   const kindToCategory = useMemo(() => {
-    const map = new Map()
+    const map = new Map<string, string>()
     for (const cat of DEFAULT_CATALOG) {
       for (const item of cat.items) map.set(item.kind, cat.id)
     }
@@ -589,10 +691,10 @@ export default function HistoryView({
   const visibleCycles = historyScope === 'recent' ? allCycles.slice(0, 6) : allCycles
 
   const groupedByYear = useMemo(() => {
-    const groups = new Map()
+    const groups = new Map<string, CycleRow[]>()
     for (const row of visibleCycles) {
       if (!groups.has(row.year)) groups.set(row.year, [])
-      groups.get(row.year).push(row)
+      groups.get(row.year)!.push(row)
     }
     return Array.from(groups.entries())
   }, [visibleCycles])
@@ -603,11 +705,11 @@ export default function HistoryView({
   )
 
   const physicalItems = useMemo(
-    () => (catalog.find(c => c.id === 'symptoms') ?? DEFAULT_CATALOG.find(c => c.id === 'symptoms')).items,
+    () => (catalog.find(c => c.id === 'symptoms') ?? DEFAULT_CATALOG.find(c => c.id === 'symptoms'))?.items ?? [],
     [catalog],
   )
   const moodItems = useMemo(
-    () => (catalog.find(c => c.id === 'mood') ?? DEFAULT_CATALOG.find(c => c.id === 'mood')).items,
+    () => (catalog.find(c => c.id === 'mood') ?? DEFAULT_CATALOG.find(c => c.id === 'mood'))?.items ?? [],
     [catalog],
   )
 
@@ -631,7 +733,7 @@ export default function HistoryView({
           const n = entries.filter(o => o.kind === item.kind).length
           return n ? `${item.label} (${n})` : null
         })
-        .filter(Boolean)
+        .filter((x): x is string => Boolean(x))
 
       const stripLen = Math.min(cycle.cycleLengthDays, 35)
       let loggedCount = 0
@@ -932,7 +1034,7 @@ export default function HistoryView({
                         ? getCycleFertileWindow(row.start, row.cycleLengthDays)
                         : null
                     const openRow = () =>
-                      onOpenCycleHistory ? onOpenCycleHistory(row.start) : onSelectDay(row.start)
+                      onOpenCycleHistory ? onOpenCycleHistory(row.start) : onSelectDay?.(row.start)
 
                     if (showMatrix) {
                       return (

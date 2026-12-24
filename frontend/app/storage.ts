@@ -1,6 +1,7 @@
-import { daysBetween, today, validDate, validate, validateObservations } from './dates.js'
-import { computeCycleSummary } from './dayIndex.js'
-import { DEFAULT_CATALOG, DEFAULT_ENABLED_CATEGORIES, VALID_CATEGORY_IDS } from './catalog.js'
+import { daysBetween, today, validDate, validate, validateObservations } from './dates'
+import { computeCycleSummary } from './dayIndex'
+import { DEFAULT_CATALOG, DEFAULT_ENABLED_CATEGORIES, VALID_CATEGORY_IDS } from './catalog'
+import type { CatalogCategory, CycleSummary, Observation, Period } from './types'
 
 const recordsKey = 'orbit.periods.v1'
 const observationsKey = 'eile.observations.v1'
@@ -10,10 +11,41 @@ const estimatesKey = 'eile.estimates.v1'
 const daysKey = 'eile.retention.days'
 const MAX_NOTE_LENGTH = 280
 
-function sanitizeNotes(raw, date = null, days = 0) {
+export interface LocalHistory {
+  periods: Period[]
+  observations: Observation[]
+  notes: Record<string, string>
+  summary: Omit<CycleSummary, 'cycle_day'>
+  catalog: CatalogCategory[]
+  enabledCategories: string[]
+  days: number
+  date: string
+  snapshot: string | null
+  obsSnapshot: string | null
+  error?: undefined
+}
+
+export interface LocalHistoryError {
+  error: string
+}
+
+export type ReadHistoryResult = LocalHistory | LocalHistoryError
+
+export interface LocalJournalExport {
+  version: number
+  periods: Period[]
+  observations: Observation[]
+  notes?: Record<string, string>
+}
+
+function sanitizeNotes(
+  raw: unknown,
+  date: string | null = null,
+  days = 0,
+): Record<string, string> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
-  const cleaned = {}
-  for (const [day, text] of Object.entries(raw)) {
+  const cleaned: Record<string, string> = {}
+  for (const [day, text] of Object.entries(raw as Record<string, unknown>)) {
     if (!validDate(day) || typeof text !== 'string') continue
     if (date && day > date) continue
     if (days && date && daysBetween(day, date) > days) continue
@@ -23,7 +55,7 @@ function sanitizeNotes(raw, date = null, days = 0) {
   return cleaned
 }
 
-function readAllNotes() {
+function readAllNotes(): Record<string, string> {
   try {
     const raw = localStorage.getItem(notesKey)
     if (!raw) return {}
@@ -33,7 +65,7 @@ function readAllNotes() {
   }
 }
 
-function writeAllNotes(notes) {
+function writeAllNotes(notes: Record<string, string>): void {
   if (Object.keys(notes).length > 0) {
     localStorage.setItem(notesKey, JSON.stringify(notes))
   } else {
@@ -41,11 +73,11 @@ function writeAllNotes(notes) {
   }
 }
 
-export function readNote(day) {
+export function readNote(day: string): string {
   return readAllNotes()[day] ?? ''
 }
 
-export function saveNote(day, text) {
+export function saveNote(day: string, text: string): string {
   if (!validDate(day)) throw Error('Check the note date format.')
   const notes = readAllNotes()
   const trimmed = typeof text === 'string' ? text.trim().slice(0, MAX_NOTE_LENGTH) : ''
@@ -55,7 +87,7 @@ export function saveNote(day, text) {
   return trimmed
 }
 
-export function readShowEstimates() {
+export function readShowEstimates(): boolean {
   try {
     return localStorage.getItem(estimatesKey) !== 'false'
   } catch {
@@ -63,24 +95,24 @@ export function readShowEstimates() {
   }
 }
 
-export function saveShowEstimates(enabled) {
+export function saveShowEstimates(enabled: boolean): boolean {
   localStorage.setItem(estimatesKey, enabled ? 'true' : 'false')
   return enabled
 }
 
-function readEnabledCategories() {
+function readEnabledCategories(): string[] {
   try {
     const raw = localStorage.getItem(categoriesKey)
     if (!raw) return DEFAULT_ENABLED_CATEGORIES
-    const parsed = JSON.parse(raw)
+    const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return DEFAULT_ENABLED_CATEGORIES
-    return parsed.filter(id => VALID_CATEGORY_IDS.has(id))
+    return parsed.filter((id): id is string => typeof id === 'string' && VALID_CATEGORY_IDS.has(id))
   } catch {
     return DEFAULT_ENABLED_CATEGORIES
   }
 }
 
-export function readHistory() {
+export function readHistory(): ReadHistoryResult {
   try {
     const date = today()
     const setting = localStorage.getItem(daysKey) ?? '0'
@@ -88,7 +120,7 @@ export function readHistory() {
     const days = Number(setting)
 
     let snapshot = localStorage.getItem(recordsKey)
-    const stored = JSON.parse(snapshot ?? '[]')
+    const stored: unknown[] = JSON.parse(snapshot ?? '[]')
     const periods = validate(stored, date, days)
     if (periods.length < stored.length) {
       snapshot = JSON.stringify(periods)
@@ -96,7 +128,7 @@ export function readHistory() {
     }
 
     let obsSnapshot = localStorage.getItem(observationsKey)
-    const storedObs = JSON.parse(obsSnapshot ?? '[]')
+    const storedObs: unknown[] = JSON.parse(obsSnapshot ?? '[]')
     const observations = validateObservations(storedObs, date, days)
     if (observations.length < storedObs.length) {
       obsSnapshot = JSON.stringify(observations)
@@ -104,7 +136,7 @@ export function readHistory() {
     }
 
     const rawNotes = localStorage.getItem(notesKey)
-    const parsedNotes = rawNotes ? JSON.parse(rawNotes) : {}
+    const parsedNotes: Record<string, unknown> = rawNotes ? JSON.parse(rawNotes) : {}
     const notes = sanitizeNotes(parsedNotes, date, days)
     if (rawNotes && Object.keys(notes).length < Object.keys(parsedNotes ?? {}).length) {
       writeAllNotes(notes)
@@ -129,7 +161,7 @@ export function readHistory() {
   }
 }
 
-function checkForChanges(history) {
+function checkForChanges(history: Pick<LocalHistory, 'snapshot' | 'obsSnapshot' | 'days'>): void {
   if (
     localStorage.getItem(recordsKey) !== history.snapshot ||
     localStorage.getItem(observationsKey) !== history.obsSnapshot ||
@@ -139,7 +171,12 @@ function checkForChanges(history) {
   }
 }
 
-export function save(history, nextPeriods, nextObservations = history.observations ?? [], nextNotes) {
+export function save(
+  history: Pick<LocalHistory, 'snapshot' | 'obsSnapshot' | 'days' | 'observations'>,
+  nextPeriods: Period[],
+  nextObservations: Observation[] = history.observations ?? [],
+  nextNotes?: Record<string, string>,
+): void {
   const now = today()
   const records = validate(nextPeriods, now, history.days)
   if (records.length !== nextPeriods.length)
@@ -155,7 +192,10 @@ export function save(history, nextPeriods, nextObservations = history.observatio
   }
 }
 
-export function saveObservations(history, nextObservations) {
+export function saveObservations(
+  history: Pick<LocalHistory, 'snapshot' | 'obsSnapshot' | 'days'>,
+  nextObservations: Observation[],
+): void {
   const now = today()
   const obs = validateObservations(nextObservations, now, history.days)
   if (obs.length !== nextObservations.length)
@@ -164,19 +204,22 @@ export function saveObservations(history, nextObservations) {
   localStorage.setItem(observationsKey, JSON.stringify(obs))
 }
 
-export function saveLocalCategories(categories) {
+export function saveLocalCategories(categories: string[]): string[] {
   const cleaned = categories.filter(id => VALID_CATEGORY_IDS.has(id))
   localStorage.setItem(categoriesKey, JSON.stringify(cleaned))
   return cleaned
 }
 
-export function applyRetention(history, days) {
+export function applyRetention(
+  history: Pick<LocalHistory, 'snapshot' | 'obsSnapshot' | 'days'>,
+  days: number,
+): boolean {
   checkForChanges(history)
   localStorage.setItem(daysKey, String(days))
   return true
 }
 
-export function wipe(history) {
+export function wipe(history: Pick<LocalHistory, 'snapshot' | 'obsSnapshot' | 'days'>): boolean {
   checkForChanges(history)
   localStorage.removeItem(recordsKey)
   localStorage.removeItem(observationsKey)
@@ -184,9 +227,9 @@ export function wipe(history) {
   return true
 }
 
-export function localJournalFile() {
-  const periods = JSON.parse(localStorage.getItem(recordsKey) ?? '[]')
-  const observations = JSON.parse(localStorage.getItem(observationsKey) ?? '[]')
+export function localJournalFile(): LocalJournalExport | Period[] {
+  const periods: Period[] = JSON.parse(localStorage.getItem(recordsKey) ?? '[]')
+  const observations: Observation[] = JSON.parse(localStorage.getItem(observationsKey) ?? '[]')
   const notes = readAllNotes()
   const hasNotes = Object.keys(notes).length > 0
   if (observations.length > 0 || hasNotes) {
@@ -195,7 +238,7 @@ export function localJournalFile() {
   return periods
 }
 
-export function download(data, filename = 'eile.json') {
+export function download(data: unknown, filename = 'eile.json'): void {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }))
   link.download = filename

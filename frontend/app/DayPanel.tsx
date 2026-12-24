@@ -41,23 +41,26 @@ import {
   Waves,
   Wind,
   Zap,
+  type LucideIcon,
 } from 'lucide-react'
-import Panel from './ui/Panel.jsx'
-import SoftIcon, { hasSoftIcon } from './SoftIcons.jsx'
-import { daysBetween, formatDay, offsetDay } from './dates.js'
+import Panel from './ui/Panel'
+import SoftIcon, { hasSoftIcon } from './SoftIcons'
+import { daysBetween, formatDay, offsetDay } from './dates'
 import {
   computeCycleEstimates,
   computeProjectedContinuationDays,
   getCycleFertileWindow,
   getDayState,
-} from './dayIndex.js'
+  type DayIndexEntry,
+} from './dayIndex'
 import {
   readNote,
   readShowEstimates,
   saveLocalCategories,
   saveNote,
   saveObservations,
-} from './storage.js'
+} from './storage'
+import type { CatalogItem, HistoryState, Observation } from './types'
 import './day-panel.css'
 
 const intensity = new Set(['flow_light', 'flow_medium', 'flow_heavy'])
@@ -66,21 +69,28 @@ const WARM_MOODS = new Set(['mood_calm', 'mood_happy', 'mood_energetic', 'mood_g
 const WEEKDAY_LETTERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 const MAX_NOTE_LENGTH = 280
 
-function getTileTone(categoryId, kind) {
+function getTileTone(categoryId: string, kind: string): string {
   if (categoryId === 'flow') return 'tile-rose'
   if (categoryId === 'mood') return WARM_MOODS.has(kind) ? 'tile-amber' : 'tile-plum'
   if (categoryId === 'symptoms' || categoryId === 'sex') return 'tile-plum'
   return 'tile-teal'
 }
 
-const QUICK_FEELINGS = [
+interface QuickFeeling {
+  kind: string
+  label: string
+  tone: string
+  icon: LucideIcon
+}
+
+const QUICK_FEELINGS: QuickFeeling[] = [
   { kind: 'mood_calm', label: 'Calm', tone: 'quick-amber', icon: Feather },
   { kind: 'cramps', label: 'Cramps', tone: 'quick-rose', icon: Zap },
   { kind: 'bloating', label: 'Bloating', tone: 'quick-peach', icon: Waves },
   { kind: 'fatigue', label: 'Fatigue', tone: 'quick-teal', icon: BatteryLow },
 ]
 
-const ITEM_ICONS = {
+const ITEM_ICONS: Record<string, LucideIcon> = {
   // Flow
   flow_light: Droplet,
   flow_medium: Droplets,
@@ -173,8 +183,14 @@ const ITEM_ICONS = {
   pregnancy_positive: FlaskConical,
 }
 
-function Measurement({ item, entry, onChange }) {
-  const [draft, setDraft] = useState(null)
+interface MeasurementProps {
+  item: CatalogItem
+  entry?: Observation
+  onChange: (value: number | null) => boolean
+}
+
+function Measurement({ item, entry, onChange }: MeasurementProps) {
+  const [draft, setDraft] = useState<string | null>(null)
   const value = draft ?? entry?.value ?? ''
   return (
     <form className="num-obs-row" onSubmit={event => {
@@ -198,6 +214,17 @@ function Measurement({ item, entry, onChange }) {
   )
 }
 
+export interface DayPanelProps {
+  day: string
+  history: HistoryState
+  dayIndex: Map<string, DayIndexEntry>
+  category?: string
+  showEstimates?: boolean
+  onSelectDay?: (date: string) => void
+  onClose: () => void
+  onReload: () => void
+}
+
 export default function DayPanel({
   day,
   history,
@@ -207,7 +234,7 @@ export default function DayPanel({
   onSelectDay,
   onClose,
   onReload,
-}) {
+}: DayPanelProps) {
   const [query, setQuery] = useState('')
   const [showAll, setShowAll] = useState(false)
   const [error, setError] = useState('')
@@ -220,7 +247,7 @@ export default function DayPanel({
   const customize = category === 'customize'
   const effectiveCategory = showAll ? 'all' : category
   const isSexBundle = effectiveCategory === 'sex'
-  const focused = !isSexBundle && catalog.find(c => c.id === effectiveCategory)
+  const focused = !isSexBundle ? catalog.find(c => c.id === effectiveCategory) : undefined
   const bundleCats = isSexBundle
     ? catalog.filter(c => c.id === 'sex' || c.id === 'contraceptives')
     : null
@@ -242,7 +269,7 @@ export default function DayPanel({
           : { ...c, items: c.items.filter(i => i.label.toLowerCase().includes(filter) || (i.group && i.group.toLowerCase().includes(filter))) }
         ).filter(c => c.items.length)
   const scopedCats = bundleCats ?? (focused ? [focused] : null)
-  const inFocus = entry => entry.day === day && scopedCats?.some(c => c.items.some(i => i.kind === entry.kind))
+  const inFocus = (entry: Observation) => Boolean(entry.day === day && scopedCats?.some(c => c.items.some(i => i.kind === entry.kind)))
 
   useEffect(() => {
     const next = readNote(day)
@@ -256,9 +283,9 @@ export default function DayPanel({
   }, [day])
 
   const weekEstimates = useMemo(() => {
-    const projected = new Set()
-    const fertile = new Set()
-    const ovulation = new Set()
+    const projected = new Set<string>()
+    const fertile = new Set<string>()
+    const ovulation = new Set<string>()
     if (!estimatesOn || !history.periods?.length) {
       return { projected, fertile, ovulation }
     }
@@ -268,7 +295,7 @@ export default function DayPanel({
     ).days
     for (const d of proj) projected.add(d)
 
-    const addWindow = win => {
+    const addWindow = (win: ReturnType<typeof getCycleFertileWindow>) => {
       if (!win) return
       ovulation.add(win.ovulationDay)
       const span = daysBetween(win.fertileStart, win.fertileEnd)
@@ -289,7 +316,7 @@ export default function DayPanel({
     return { projected, fertile, ovulation }
   }, [estimatesOn, history.periods, history.summary, history.date])
 
-  function commit(write, message) {
+  function commit(write: () => void, message: string): boolean {
     try {
       write()
       onReload()
@@ -298,12 +325,12 @@ export default function DayPanel({
       return true
     } catch (err) {
       setNotice('')
-      setError(err.message)
+      setError(err instanceof Error ? err.message : String(err))
       return false
     }
   }
 
-  function changeEntry(kind, value) {
+  function changeEntry(kind: string, value: number | null | undefined): boolean {
     const next = observations.filter(o => {
       if (o.day !== day) return true
       if (value !== null && intensity.has(kind) && intensity.has(o.kind)) return false
@@ -329,7 +356,7 @@ export default function DayPanel({
     onClose()
   }
 
-  function toggleCategory(id) {
+  function toggleCategory(id: string) {
     const next = enabledCategories.includes(id)
       ? enabledCategories.filter(c => c !== id)
       : [...enabledCategories, id]
@@ -482,14 +509,14 @@ export default function DayPanel({
           {visible.map(c => {
             const useTiles = TILE_CATEGORIES.has(c.id)
             const hasGroups = c.items.some(item => item.group)
-            const sections = hasGroups
+            const sections: Array<[string, CatalogItem[]]> = hasGroups
               ? Array.from(
                   c.items.reduce((map, item) => {
                     const key = item.group || ''
                     if (!map.has(key)) map.set(key, [])
-                    map.get(key).push(item)
+                    map.get(key)!.push(item)
                     return map
-                  }, new Map()),
+                  }, new Map<string, CatalogItem[]>()),
                 )
               : [['', c.items]]
             return (

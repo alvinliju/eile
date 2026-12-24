@@ -1,7 +1,25 @@
+export interface SegmentedOption<T = string> {
+  value: T
+  label: string
+  count?: number | null
+}
+
+export interface SegmentedControlProps<T = string> {
+  label: string
+  value: T
+  onChange: (value: T) => void
+  options: SegmentedOption<T>[]
+}
+
 /**
  * Compact segmented pill switcher (Figgie / Linear style).
  */
-export default function SegmentedControl({ label, value, onChange, options }) {
+export default function SegmentedControl<T = string>({
+  label,
+  value,
+  onChange,
+  options,
+}: SegmentedControlProps<T>) {
   return (
     <div className="segmented" role="group" aria-label={label}>
       {options.map(option => {

@@ -1,5 +1,18 @@
 import { useEffect, useRef } from 'react'
-import { observationLabels } from '../dayIndex.js'
+import { observationLabels } from '../dayIndex'
+import type { Observation, Period } from '../types'
+
+export interface ConfirmPanelProps {
+  message: string
+  periods?: Period[] | null
+  observations?: Observation[] | null
+  confirmLabel?: string
+  cancelLabel?: string
+  danger?: boolean
+  busy?: boolean
+  onCancel?: () => void
+  onConfirm?: () => void
+}
 
 /**
  * Reusable destructive-action confirmation block with exact affected previews.
@@ -14,8 +27,8 @@ export default function ConfirmPanel({
   busy = false,
   onCancel,
   onConfirm,
-}) {
-  const focusRef = useRef(null)
+}: ConfirmPanelProps) {
+  const focusRef = useRef<HTMLParagraphElement | null>(null)
 
   useEffect(() => {
     focusRef.current?.focus()
@@ -44,7 +57,7 @@ export default function ConfirmPanel({
         </div>
       )}
 
-      {observations?.length > 0 && (
+      {observations && observations.length > 0 && (
         <div className="deletion-preview">
           <strong>Observations affected ({observations.length})</strong>
           <ul>

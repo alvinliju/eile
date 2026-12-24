@@ -1,8 +1,16 @@
+import type { CatalogCategory, CatalogItem, Observation } from './types'
+
+export interface NumericKindBounds {
+  min: number
+  max: number
+  unit?: string
+}
+
 /**
  * Bundled fallback matching backend/catalog.py.
  * In synced mode, GET /api/v1/catalog is authoritative.
  */
-export const DEFAULT_CATALOG = [
+export const DEFAULT_CATALOG: CatalogCategory[] = [
   {
     id: 'flow',
     label: 'Menstrual flow',
@@ -181,38 +189,38 @@ export const DEFAULT_CATALOG = [
   },
 ]
 
-export const DEFAULT_ENABLED_CATEGORIES = DEFAULT_CATALOG
+export const DEFAULT_ENABLED_CATEGORIES: string[] = DEFAULT_CATALOG
   .filter(cat => cat.default_enabled)
   .map(cat => cat.id)
 
-export const VALID_CATEGORY_IDS = new Set(DEFAULT_CATALOG.map(cat => cat.id))
+export const VALID_CATEGORY_IDS: Set<string> = new Set(DEFAULT_CATALOG.map(cat => cat.id))
 
-export function buildKindMeta(categories = DEFAULT_CATALOG) {
-  const map = {}
+export function buildKindMeta(categories: CatalogCategory[] = DEFAULT_CATALOG): Record<string, CatalogItem> {
+  const map: Record<string, CatalogItem> = {}
   for (const cat of categories) {
     for (const item of cat.items) map[item.kind] = item
   }
   return map
 }
 
-export function buildKindLabels(categories = DEFAULT_CATALOG) {
-  const map = {}
+export function buildKindLabels(categories: CatalogCategory[] = DEFAULT_CATALOG): Record<string, string> {
+  const map: Record<string, string> = {}
   for (const cat of categories) {
     for (const item of cat.items) map[item.kind] = item.label
   }
   return map
 }
 
-export const defaultKindMeta = buildKindMeta(DEFAULT_CATALOG)
-export const defaultKindLabels = buildKindLabels(DEFAULT_CATALOG)
-export const VALID_OBSERVATION_KINDS = new Set(Object.keys(defaultKindLabels))
-export const NUMERIC_KINDS = Object.fromEntries(
+export const defaultKindMeta: Record<string, CatalogItem> = buildKindMeta(DEFAULT_CATALOG)
+export const defaultKindLabels: Record<string, string> = buildKindLabels(DEFAULT_CATALOG)
+export const VALID_OBSERVATION_KINDS: Set<string> = new Set(Object.keys(defaultKindLabels))
+export const NUMERIC_KINDS: Record<string, NumericKindBounds> = Object.fromEntries(
   Object.entries(defaultKindMeta)
     .filter(([, item]) => item.type === 'number')
-    .map(([kind, item]) => [kind, { min: item.min, max: item.max, unit: item.unit }]),
+    .map(([kind, item]) => [kind, { min: item.min ?? 0, max: item.max ?? 0, unit: item.unit }]),
 )
 
-export function formatObservation(obs) {
+export function formatObservation(obs: Pick<Observation, 'kind' | 'value'>): string {
   const meta = defaultKindMeta[obs.kind]
   const label = meta?.label ?? obs.kind
   if (obs.value != null) {

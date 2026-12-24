@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CalendarDays, Lock, RefreshCw, ShieldAlert, Sparkles, X } from 'lucide-react'
-import SoftIcon, { hasSoftIcon } from './SoftIcons.jsx'
-import { daysBetween, formatDay } from './dates.js'
-import { fetchPartnerShare } from './partnerShare.js'
+import { CalendarDays, Lock, ShieldAlert, X } from 'lucide-react'
+import SoftIcon, { hasSoftIcon } from './SoftIcons'
+import { daysBetween, formatDay } from './dates'
+import { fetchPartnerShare } from './partnerShare'
+import type { PartnerPayload, Period } from './types'
 import './settings.css'
 
-function formatPeriodRange(period) {
+export interface PartnerReaderProps {
+  id: string
+  shareKey: string
+  onClose: () => void
+}
+
+function formatPeriodRange(period: Period): string {
   if (!period?.start) return ''
   const startText = formatDay(period.start, { month: 'short', day: 'numeric', year: 'numeric' })
   if (!period.end || period.end === period.start) return startText
@@ -18,34 +25,40 @@ function formatPeriodRange(period) {
   return `${formatDay(period.start, { month: 'short', day: 'numeric' })} – ${endText} (${length} ${length === 1 ? 'day' : 'days'})`
 }
 
-export default function PartnerReader({ id, shareKey, onClose }) {
-  const [payload, setPayload] = useState(null)
+export default function PartnerReader({ id, shareKey, onClose }: PartnerReaderProps) {
+  const [payload, setPayload] = useState<PartnerPayload | null>(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
   const [error, setError] = useState('')
-  const revRef = useRef(null)
+  const revRef = useRef<number | null>(null)
 
-  const load = useCallback(async ({ silent = false } = {}) => {
+  const load = useCallback(async ({ silent = false }: { silent?: boolean } = {}) => {
     if (!silent) {
       setLoading(true)
       setError('')
       setNotFound(false)
     }
     try {
-      const data = await fetchPartnerShare(id, shareKey, silent ? revRef.current : null)
-      if (data?.unchanged) return
-      revRef.current = data?._meta?.revision ?? null
-      setPayload(data)
+      const data = await fetchPartnerShare(
+        id,
+        shareKey,
+        silent ? revRef.current : null,
+      )
+      if (!data || data.unchanged) return
+      const nextPayload = data as PartnerPayload
+      revRef.current = nextPayload._meta?.revision ?? null
+      setPayload(nextPayload)
       setError('')
       setNotFound(false)
     } catch (err) {
-      if (err?.code === 'NOT_FOUND') {
+      const shareErr = err as { code?: string; message?: string } | null
+      if (shareErr?.code === 'NOT_FOUND') {
         revRef.current = null
         setPayload(null)
         setNotFound(true)
       } else if (!silent) {
         setPayload(null)
-        setError(err?.message || 'Could not open this shared snapshot.')
+        setError(shareErr?.message || 'Could not open this shared snapshot.')
       }
     } finally {
       if (!silent) setLoading(false)
@@ -73,8 +86,8 @@ export default function PartnerReader({ id, shareKey, onClose }) {
   }, [load])
 
   const recentPeriods = Array.isArray(payload?.recentPeriods) ? payload.recentPeriods.slice(0, 6) : []
-  const hasMoods = Array.isArray(payload?.todayMoods)
-  const hasSymptoms = Array.isArray(payload?.todaySymptoms)
+  const todayMoods = Array.isArray(payload?.todayMoods) ? payload.todayMoods : null
+  const todaySymptoms = Array.isArray(payload?.todaySymptoms) ? payload.todaySymptoms : null
 
   return (
     <div className="partner-reader-shell">
@@ -120,7 +133,7 @@ export default function PartnerReader({ id, shareKey, onClose }) {
             <h1>Could not open share</h1>
             <p>{error}</p>
             <div className="partner-state-actions">
-              <button type="button" className="primary" onClick={load}>Try again</button>
+              <button type="button" className="primary" onClick={() => load()}>Try again</button>
               <button type="button" className="btn-outline" onClick={onClose}>Close</button>
             </div>
           </section>
@@ -192,12 +205,12 @@ export default function PartnerReader({ id, shareKey, onClose }) {
               )}
             </section>
 
-            {hasMoods && (
+            {todayMoods && (
               <section className="card partner-mood-card" aria-label="Today's mood">
                 <h2>Today&apos;s mood</h2>
-                {payload.todayMoods.length > 0 ? (
+                {todayMoods.length > 0 ? (
                   <div className="partner-icon-grid">
-                    {payload.todayMoods.map(m => (
+                    {todayMoods.map(m => (
                       <div key={m.kind} className="partner-mood-chip">
                         {hasSoftIcon(m.kind) && <SoftIcon kind={m.kind} size={32} />}
                         <span>{m.label}</span>
@@ -210,12 +223,12 @@ export default function PartnerReader({ id, shareKey, onClose }) {
               </section>
             )}
 
-            {hasSymptoms && (
+            {todaySymptoms && (
               <section className="card partner-symptom-card" aria-label="Today's energy and physical symptoms">
                 <h2>Today&apos;s energy &amp; symptoms</h2>
-                {payload.todaySymptoms.length > 0 ? (
+                {todaySymptoms.length > 0 ? (
                   <div className="partner-icon-grid">
-                    {payload.todaySymptoms.map(s => (
+                    {todaySymptoms.map(s => (
                       <div key={s.kind} className="partner-symptom-chip">
                         {hasSoftIcon(s.kind) && <SoftIcon kind={s.kind} size={28} />}
                         <span>{s.label}</span>

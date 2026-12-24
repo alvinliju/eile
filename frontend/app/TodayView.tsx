@@ -1,17 +1,26 @@
 import { useMemo, useState } from 'react'
-import { AlignJustify, Check, ChevronsDown, ChevronDown, Activity, ChevronLeft, ChevronRight, Droplet, Heart, Moon, Pill, Plus, SlidersHorizontal, Smile, Sparkles, Thermometer, Waves } from 'lucide-react'
-import CycleRing from './CycleRing.jsx'
-import SoftIcon from './SoftIcons.jsx'
-import { formatDay, offsetDay, daysBetween } from './dates.js'
-import { computeCycleEstimates, computeCycleInsights, getCycleFertileWindow, getDayState } from './dayIndex.js'
-import { formatObservation } from './catalog.js'
+import { AlignJustify, Check, ChevronDown, Activity, ChevronLeft, ChevronRight, Droplet, Heart, Moon, Pill, Plus, Smile, Sparkles, Thermometer, Waves } from 'lucide-react'
+import CycleRing from './CycleRing'
+import SoftIcon from './SoftIcons'
+import { formatDay, offsetDay, daysBetween } from './dates'
+import { computeCycleEstimates, computeCycleInsights, getCycleFertileWindow, getDayState, type DayIndexEntry } from './dayIndex'
+import { formatObservation } from './catalog'
+import type { HistoryState, Period, TabName } from './types'
 import './insights.css'
 
-const duration = days => days === 1 ? '1 day' : days + ' days'
+const duration = (days: number) => days === 1 ? '1 day' : days + ' days'
 const icons = { flow: Droplet, symptoms: Activity, mood: Smile, energy: Moon, digestion: Waves,
   sex: Heart, biometrics: Thermometer, contraceptives: Pill, tests: Sparkles }
 
-export function DailyLog({ history, dayIndex, day, logDay, onlyLogged = false }) {
+export interface DailyLogProps {
+  history: HistoryState
+  dayIndex: Map<string, DayIndexEntry>
+  day: string
+  logDay: (category?: string) => void
+  onlyLogged?: boolean
+}
+
+export function DailyLog({ history, dayIndex, day, logDay, onlyLogged = false }: DailyLogProps) {
   const entries = getDayState(dayIndex, day).observations
   const note = history.notes?.[day]
   if (onlyLogged && !entries.length && !note) return null
@@ -33,9 +42,20 @@ export function DailyLog({ history, dayIndex, day, logDay, onlyLogged = false })
   </section>
 }
 
-export function DateButton({ date, day, dayIndex, history, setDay, week, projected, band = '' }) {
+export interface DateButtonProps {
+  date: string
+  day: string
+  dayIndex: Map<string, DayIndexEntry>
+  history: HistoryState
+  setDay: (date: string) => void
+  week?: boolean
+  projected?: boolean
+  band?: string
+}
+
+export function DateButton({ date, day, dayIndex, history, setDay, week, projected, band = '' }: DateButtonProps) {
   const state = getDayState(dayIndex, date)
-  return <button aria-label={formatDay(date, {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'}) + (state.period ? ', period' : '') + (state.observations.length ? ', daily log' : '') + (projected ? ', estimated' : '')}
+  return <button aria-label={formatDay(date, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }) + (state.period ? ', period' : '') + (state.observations.length ? ', daily log' : '') + (projected ? ', estimated' : '')}
     className={'date-cell ' + band + (state.period ? ' recorded' : '') + (projected ? ' projected' : '')}
     disabled={date > history.date} aria-pressed={date === day} aria-current={date === history.date ? 'date' : undefined}
     onClick={() => setDay(date)}>
@@ -45,7 +65,16 @@ export function DateButton({ date, day, dayIndex, history, setDay, week, project
   </button>
 }
 
-function CycleHeader({ history, day, setDay, navigate, showEstimates, toggleEstimates }) {
+interface CycleHeaderProps {
+  history: HistoryState
+  day: string
+  setDay: (date: string) => void
+  navigate: (tab: TabName) => void
+  showEstimates: boolean
+  toggleEstimates: () => void
+}
+
+function CycleHeader({ history, day, setDay, navigate, showEstimates, toggleEstimates }: CycleHeaderProps) {
   const [hidden, setHidden] = useState(() => {
     try { return localStorage.getItem('eile.hideBackupTip') === 'yes' }
     catch { return false }
@@ -57,7 +86,7 @@ function CycleHeader({ history, day, setDay, navigate, showEstimates, toggleEsti
   }
   return <div className="mobile-date">
     <div className="cycle-header">
-      <h1>{day === history.date ? 'Your current cycle' : formatDay(day,{weekday:'long',month:'short',day:'numeric'})}</h1>
+      <h1>{day === history.date ? 'Your current cycle' : formatDay(day, { weekday: 'long', month: 'short', day: 'numeric' })}</h1>
       <button aria-label="Open settings" onClick={() => navigate('Settings')}><AlignJustify size={21}/></button>
     </div>
     {!hidden && <aside className="backup-tip">
@@ -68,11 +97,11 @@ function CycleHeader({ history, day, setDay, navigate, showEstimates, toggleEsti
       </div>
     </aside>}
     <div className="day-controls">
-      <button aria-label="Previous day" onClick={() => setDay(offsetDay(day,-1))}><ChevronLeft size={17}/></button>
+      <button aria-label="Previous day" onClick={() => setDay(offsetDay(day, -1))}><ChevronLeft size={17}/></button>
       <button className="mode" aria-expanded={expanded} onClick={() => expand(!expanded)}>
         <span>Mode: <b>{showEstimates ? 'Period tracking' : 'Log only'}</b><ChevronDown size={14}/></span>
       </button>
-      <button aria-label="Next day" disabled={day === history.date} onClick={() => setDay(offsetDay(day,1))}><ChevronRight size={17}/></button>
+      <button aria-label="Next day" disabled={day === history.date} onClick={() => setDay(offsetDay(day, 1))}><ChevronRight size={17}/></button>
     </div>
     {expanded && <div className="mode-options">
       <button onClick={() => { toggleEstimates(); expand(false) }}>{showEstimates ? 'Hide calendar estimates' : 'Show calendar estimates'}</button>
@@ -82,7 +111,12 @@ function CycleHeader({ history, day, setDay, navigate, showEstimates, toggleEsti
   </div>
 }
 
-function StatusPill({ status, labels }) {
+interface StatusPillProps {
+  status?: string | null
+  labels: Record<string, string>
+}
+
+function StatusPill({ status, labels }: StatusPillProps) {
   if (!status) return <span className="status-badge neutral">Needs more logs</span>
   if (status === 'typical' || status === 'regular') {
     return <span className="status-badge ok"><Check size={12} /> {labels[status]}</span>
@@ -90,7 +124,19 @@ function StatusPill({ status, labels }) {
   return <span className="status-badge warn">{labels[status]}</span>
 }
 
-const PHASE_GUIDES = {
+interface PhaseGuideConfig {
+  title: string
+  tone: string
+  bullets: string[]
+}
+
+interface PhaseGuide extends PhaseGuideConfig {
+  key: 'menstrual' | 'fertile' | 'follicular' | 'luteal'
+  cycleDay: number
+  isEstimate: boolean
+}
+
+const PHASE_GUIDES: Record<'menstrual' | 'fertile' | 'follicular' | 'luteal', PhaseGuideConfig> = {
   menstrual: {
     title: 'Menstrual phase',
     tone: 'rose',
@@ -129,7 +175,13 @@ const PHASE_GUIDES = {
   },
 }
 
-function getPhaseGuide(periods, dayIndex, day, today, showEstimates) {
+function getPhaseGuide(
+  periods: Period[],
+  dayIndex: Map<string, DayIndexEntry>,
+  day: string,
+  today: string,
+  showEstimates: boolean,
+): PhaseGuide | null {
   if (!periods.length) return null
   const activeIdx = periods.findIndex(p => p.start <= day)
   if (activeIdx === -1) return null
@@ -159,7 +211,7 @@ function getPhaseGuide(periods, dayIndex, day, today, showEstimates) {
   return { ...PHASE_GUIDES.follicular, key: 'follicular', cycleDay, isEstimate: false }
 }
 
-function PhaseGuideCard({ guide }) {
+function PhaseGuideCard({ guide }: { guide: PhaseGuide | null }) {
   if (!guide) return null
   return (
     <section className={'card phase-guide-card ' + guide.tone} aria-label="Cycle phase guide">
@@ -186,10 +238,26 @@ function PhaseGuideCard({ guide }) {
   )
 }
 
-export default function TodayView(props) {
+export interface TodayViewProps {
+  history: HistoryState
+  dayIndex: Map<string, DayIndexEntry>
+  day: string
+  setDay: (date: string) => void
+  navigate: (tab: TabName) => void
+  openCycle: (start: string) => void
+  logPeriod: () => void
+  logDay: (category?: string) => void
+  showEstimates: boolean
+  toggleEstimates: () => void
+  checkIn: () => void
+}
+
+void icons
+
+export default function TodayView(props: TodayViewProps) {
   const { history, dayIndex, day, setDay, navigate, openCycle, logPeriod, showEstimates, checkIn } = props
   const { date, periods } = history
-  const start = offsetDay(day, -((new Date(day).getUTCDay()+6)%7))
+  const start = offsetDay(day, -((new Date(day).getUTCDay() + 6) % 7))
   const insights = useMemo(() => computeCycleInsights(periods, date), [periods, date])
   const phaseGuide = useMemo(
     () => getPhaseGuide(periods, dayIndex, day, date, showEstimates),
@@ -199,17 +267,17 @@ export default function TodayView(props) {
   return <>
     <CycleHeader {...props}/>
     <div className="page-heading today-title">
-      <h1>{day === date ? 'Today' : formatDay(day,{weekday:'long'})}</h1>
-      <span>{formatDay(day, {month:'long',day:'numeric',year:'numeric'})}</span>
+      <h1>{day === date ? 'Today' : formatDay(day, { weekday: 'long' })}</h1>
+      <span>{formatDay(day, { month: 'long', day: 'numeric', year: 'numeric' })}</span>
       {day !== date && <button className="btn-outline" onClick={() => setDay(date)}>Today</button>}
       <div className="week-arrows">
-        <button className="arrow" aria-label="Previous week" onClick={() => setDay(offsetDay(day,-7))}><ChevronLeft/></button>
-        <button className="arrow" aria-label="Next week" disabled={offsetDay(start,7)>date}
-          onClick={() => setDay(offsetDay(day,7)>date ? date : offsetDay(day,7))}><ChevronRight/></button>
+        <button className="arrow" aria-label="Previous week" onClick={() => setDay(offsetDay(day, -7))}><ChevronLeft/></button>
+        <button className="arrow" aria-label="Next week" disabled={offsetDay(start, 7) > date}
+          onClick={() => setDay(offsetDay(day, 7) > date ? date : offsetDay(day, 7))}><ChevronRight/></button>
       </div>
     </div>
     <div className="week" role="group" aria-label="Select day">
-      {Array.from({length:7}, (_,i) => <DateButton key={i} {...props} date={offsetDay(start,i)} week/>)}
+      {Array.from({ length: 7 }, (_, i) => <DateButton key={i} {...props} date={offsetDay(start, i)} week/>)}
     </div>
     <div className={periods.length > 0 || getDayState(dayIndex, day).observations.length || history.notes?.[day] ? 'dashboard' : 'dashboard single-col'}>
       <CycleRing key={day} {...props}/>
