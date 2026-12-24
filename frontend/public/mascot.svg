@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 128" fill="none" role="img" aria-label="Eile mascot">
+  <!-- Tiny teal leaf sprout tucked gently near the crown -->
+  <path
+    d="M62 24 C67 12, 81 10, 83 18 C85 25, 73 30, 62 26 Z"
+    fill="#00849E"
+  />
+
+  <!-- Left waving arm -->
+  <path
+    d="M28 74 C16 72, 11 63, 14 52"
+    stroke="#2F2A27"
+    stroke-width="2.5"
+    stroke-linecap="round"
+  />
+  <!-- Right cozy arm on hip -->
+  <path
+    d="M92 75 C101 78, 102 87, 94 92"
+    stroke="#2F2A27"
+    stroke-width="2.5"
+    stroke-linecap="round"
+  />
+
+  <!-- Clean Ref-1-style minimal legs -->
+  <path
+    d="M42 98 L42 114 C42 115.6, 40.2 117, 38.5 117.5 L53 117.5 L53 99"
+    fill="#FFFEFA"
+    stroke="#2F2A27"
+    stroke-width="2.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M67 99 L67 117.5 L81.5 117.5 C79.8 117, 78 115.6, 78 114 L78 98"
+    fill="#FFFEFA"
+    stroke="#2F2A27"
+    stroke-width="2.5"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+
+  <!-- Plump, soft-tipped coral-rose drop body (no outline) -->
+  <path
+    d="M60 19
+       C65 19, 86 41, 92 61
+       C98 80, 90 100, 60 102
+       C30 100, 22 80, 28 61
+       C34 41, 55 19, 60 19 Z"
+    fill="#E34B5A"
+  />
+
+  <!-- Soft warm cheek blushes -->
+  <ellipse cx="42" cy="75" rx="4.4" ry="2.4" fill="#FF929B" opacity="0.65"/>
+  <ellipse cx="78" cy="75" rx="4.4" ry="2.4" fill="#FF929B" opacity="0.65"/>
+
+  <!-- Minimalist expressive face: dot eye + proper '<' wink + tiny smile -->
+  <circle cx="49" cy="67" r="3.4" fill="#2F2A27"/>
+  <path
+    d="M73.5 64.5 L67.2 67.2 L73.5 69.8"
+    stroke="#2F2A27"
+    stroke-width="2.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+  <path
+    d="M55.8 73.5 C57.5 76.6, 62.5 76.6, 64.2 73.5"
+    stroke="#2F2A27"
+    stroke-width="2.6"
+    stroke-linecap="round"
+  />
+</svg>
