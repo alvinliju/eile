@@ -446,6 +446,7 @@ fn map_account_err(err: AccountError) -> Response {
     match err {
         AccountError::BadRequest(msg) => Response::error(400, "Bad Request", msg),
         AccountError::Unauthorized(msg) => Response::error(401, "Unauthorized", msg),
+        AccountError::Conflict(msg) => Response::error(409, "Conflict", msg),
         AccountError::TooManyRequests(msg) => Response::error(429, "Too Many Requests", msg),
         AccountError::Io(err) => {
             eprintln!("account storage error: {}", err);
@@ -493,6 +494,14 @@ fn route_request(req: &Request, state: &AppState) -> Response {
 
     // Account & auth endpoints.
     match req.path.as_str() {
+        "/api/v1/auth/register" => match req.method.as_str() {
+            "POST" => handle_register(req, state),
+            _ => Response::error(405, "Method Not Allowed", "Method not allowed"),
+        },
+        "/api/v1/auth/login" => match req.method.as_str() {
+            "POST" => handle_login(req, state),
+            _ => Response::error(405, "Method Not Allowed", "Method not allowed"),
+        },
         "/api/v1/auth/request-code" => match req.method.as_str() {
             "POST" => handle_request_code(req, state),
             _ => Response::error(405, "Method Not Allowed", "Method not allowed"),
@@ -661,6 +670,109 @@ fn handle_delete(id: &str, req: &Request, store: &Arc<Mutex<ChunkStore>>) -> Res
         Ok(()) => Response::no_content(),
         Err(e) => map_store_err(e),
     }
+}
+
+fn handle_register(req: &Request, state: &AppState) -> Response {
+    let obj = match parse_json_object(&req.body) {
+        Ok(o) => o,
+        Err(resp) => return resp,
+    };
+    let email = match obj.get("email").and_then(|v| v.as_str()) {
+        Some(e) => e,
+        None => return Response::error(400, "Bad Request", "email must be a string"),
+    };
+    let auth_hash = match obj.get("auth_hash").and_then(|v| v.as_str()) {
+        Some(h) => h,
+        None => return Response::error(400, "Bad Request", "auth_hash must be a string"),
+    };
+    let device_label = match obj.get("device_label") {
+        None | Some(json::Value::Null) => None,
+        Some(v) => match v.as_str() {
+            Some(s) => Some(s),
+            None => {
+                return Response::error(400, "Bad Request", "device_label must be a string");
+            }
+        },
+    };
+
+    let mut accounts = match state.account_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Account lock poisoned");
+        }
+    };
+
+    let (session_token, user) = match accounts.register_password(email, auth_hash, device_label) {
+        Ok(res) => res,
+        Err(e) => return map_account_err(e),
+    };
+
+    let body = format!(
+        "{{\"session_token\":\"{}\",\"user\":{},\"has_vault\":false,\"vault_revision\":0}}",
+        escape_str(&session_token),
+        format_user_json(&user)
+    );
+    Response::json(201, "Created", body)
+}
+
+fn handle_login(req: &Request, state: &AppState) -> Response {
+    let obj = match parse_json_object(&req.body) {
+        Ok(o) => o,
+        Err(resp) => return resp,
+    };
+    let email = match obj.get("email").and_then(|v| v.as_str()) {
+        Some(e) => e,
+        None => return Response::error(400, "Bad Request", "email must be a string"),
+    };
+    let auth_hash = match obj.get("auth_hash").and_then(|v| v.as_str()) {
+        Some(h) => h,
+        None => return Response::error(400, "Bad Request", "auth_hash must be a string"),
+    };
+    let device_label = match obj.get("device_label") {
+        None | Some(json::Value::Null) => None,
+        Some(v) => match v.as_str() {
+            Some(s) => Some(s),
+            None => {
+                return Response::error(400, "Bad Request", "device_label must be a string");
+            }
+        },
+    };
+
+    let mut accounts = match state.account_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Account lock poisoned");
+        }
+    };
+
+    let (session_token, user) = match accounts.login_password(email, auth_hash, device_label) {
+        Ok(res) => res,
+        Err(e) => return map_account_err(e),
+    };
+
+    let mut vaults = match state.vault_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Vault lock poisoned");
+        }
+    };
+
+    let (has_vault, vault_revision) = match &user.vault_blob_id {
+        Some(blob_id) => match vaults.get_revision(blob_id) {
+            Some(rev) => (true, rev),
+            None => (false, 0),
+        },
+        None => (false, 0),
+    };
+
+    let body = format!(
+        "{{\"session_token\":\"{}\",\"user\":{},\"has_vault\":{},\"vault_revision\":{}}}",
+        escape_str(&session_token),
+        format_user_json(&user),
+        has_vault,
+        vault_revision
+    );
+    Response::json(200, "OK", body)
 }
 
 fn handle_request_code(req: &Request, state: &AppState) -> Response {
@@ -1740,6 +1852,163 @@ mod tests {
             parse_cors_origins(Some(" https://a.example , https://b.example ")),
             vec!["https://a.example".to_string(), "https://b.example".to_string()]
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn password_auth_end_to_end_flow() {
+        let (addr, _state, dir) = start_test_server("password-auth", false, false);
+        let auth_hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        let wrong_hash = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+        // 1. Register -> 201
+        let (status, _, body) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/register",
+            &[],
+            Some(&format!(
+                r#"{{"email":"  Alice@Example.com ","auth_hash":"{}","device_label":"Device 1"}}"#,
+                auth_hash
+            )),
+        );
+        assert_eq!(status, 201);
+        let reg = json::parse(&body).unwrap();
+        let reg_obj = reg.as_object().unwrap();
+        let token1 = reg_obj
+            .get("session_token")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(reg_obj.get("has_vault").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(reg_obj.get("vault_revision").and_then(|v| v.as_u64()), Some(0));
+        let user_obj = reg_obj.get("user").unwrap().as_object().unwrap();
+        assert_eq!(
+            user_obj.get("email").and_then(|v| v.as_str()),
+            Some("alice@example.com")
+        );
+        assert_eq!(user_obj.get("plan").and_then(|v| v.as_str()), Some("beta"));
+
+        // 2. Duplicate email -> 409
+        let (status, _, _) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/register",
+            &[],
+            Some(&format!(
+                r#"{{"email":"alice@example.com","auth_hash":"{}"}}"#,
+                auth_hash
+            )),
+        );
+        assert_eq!(status, 409);
+
+        // 3. Wrong password -> 401
+        let (status, _, _) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/login",
+            &[],
+            Some(&format!(
+                r#"{{"email":"alice@example.com","auth_hash":"{}"}}"#,
+                wrong_hash
+            )),
+        );
+        assert_eq!(status, 401);
+
+        // 4. Valid login -> 200 (before vault)
+        let (status, _, body) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/login",
+            &[],
+            Some(&format!(
+                r#"{{"email":"ALICE@EXAMPLE.COM","auth_hash":"{}","device_label":"Device 1b"}}"#,
+                auth_hash
+            )),
+        );
+        assert_eq!(status, 200);
+        let login1 = json::parse(&body).unwrap();
+        let login1_obj = login1.as_object().unwrap();
+        assert_eq!(
+            login1_obj.get("has_vault").and_then(|v| v.as_bool()),
+            Some(false)
+        );
+        assert_eq!(
+            login1_obj.get("vault_revision").and_then(|v| v.as_u64()),
+            Some(0)
+        );
+
+        // 5. PUT /api/v1/vault -> 200 revision 1
+        let auth1 = format!("Bearer {}", token1);
+        let (status, headers, body) = send_http(
+            addr,
+            "PUT",
+            "/api/v1/vault",
+            &[("Authorization", &auth1), ("If-Match", "\"0\"")],
+            Some(r#"{"ciphertext":"Y3Qx","iv":"aXYx","kdf_salt":"c2FsdDE="}"#),
+        );
+        assert_eq!(status, 200);
+        assert_eq!(headers.get("etag").map(String::as_str), Some("\"1\""));
+        let put1 = json::parse(&body).unwrap();
+        assert_eq!(
+            put1.as_object().unwrap().get("revision").and_then(|v| v.as_u64()),
+            Some(1)
+        );
+
+        // 6. Login on second device -> 200 with has_vault: true, vault_revision: 1
+        let (status, _, body) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/login",
+            &[],
+            Some(&format!(
+                r#"{{"email":"alice@example.com","auth_hash":"{}","device_label":"Device 2"}}"#,
+                auth_hash
+            )),
+        );
+        assert_eq!(status, 200);
+        let login2 = json::parse(&body).unwrap();
+        let login2_obj = login2.as_object().unwrap();
+        let token2 = login2_obj
+            .get("session_token")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(
+            login2_obj.get("has_vault").and_then(|v| v.as_bool()),
+            Some(true)
+        );
+        assert_eq!(
+            login2_obj.get("vault_revision").and_then(|v| v.as_u64()),
+            Some(1)
+        );
+
+        // 7. DELETE /api/v1/account -> 204
+        let auth2 = format!("Bearer {}", token2);
+        let (status, _, _) = send_http(
+            addr,
+            "DELETE",
+            "/api/v1/account",
+            &[("Authorization", &auth2)],
+            None,
+        );
+        assert_eq!(status, 204);
+
+        // 8. Login after account deletion -> 401
+        let (status, _, _) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/login",
+            &[],
+            Some(&format!(
+                r#"{{"email":"alice@example.com","auth_hash":"{}"}}"#,
+                auth_hash
+            )),
+        );
+        assert_eq!(status, 401);
 
         let _ = fs::remove_dir_all(&dir);
     }

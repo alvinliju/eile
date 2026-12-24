@@ -21,6 +21,8 @@ pub struct User {
     pub created_at: u64,
     pub vault_blob_id: Option<String>,
     pub kdf_salt: Option<String>,
+    pub password_salt: Option<String>,
+    pub password_hash: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,6 +46,7 @@ pub struct Session {
 pub enum AccountError {
     BadRequest(&'static str),
     Unauthorized(&'static str),
+    Conflict(&'static str),
     TooManyRequests(&'static str),
     Io(io::Error),
 }
@@ -72,6 +75,30 @@ pub fn normalize_email(raw: &str) -> Result<String, AccountError> {
         return Err(AccountError::BadRequest("Invalid email address"));
     }
     Ok(email)
+}
+
+fn validate_auth_hash(auth_hash: &str) -> Result<(), AccountError> {
+    if !(16..=256).contains(&auth_hash.len()) || !auth_hash.is_ascii() {
+        return Err(AccountError::BadRequest("Invalid auth hash"));
+    }
+    Ok(())
+}
+
+fn normalize_device_label(device_label: Option<&str>) -> Result<String, AccountError> {
+    match device_label {
+        Some(s) => {
+            let t = s.trim();
+            if t.len() > MAX_DEVICE_LABEL_BYTES {
+                return Err(AccountError::BadRequest("device_label too long"));
+            }
+            if t.is_empty() {
+                Ok("Unknown device".to_string())
+            } else {
+                Ok(t.to_string())
+            }
+        }
+        None => Ok("Unknown device".to_string()),
+    }
 }
 
 pub struct AccountStore {
@@ -174,20 +201,7 @@ impl AccountStore {
             return Err(AccountError::BadRequest("code must be a non-empty string"));
         }
 
-        let label = match device_label {
-            Some(s) => {
-                let t = s.trim();
-                if t.len() > MAX_DEVICE_LABEL_BYTES {
-                    return Err(AccountError::BadRequest("device_label too long"));
-                }
-                if t.is_empty() {
-                    "Unknown device".to_string()
-                } else {
-                    t.to_string()
-                }
-            }
-            None => "Unknown device".to_string(),
-        };
+        let label = normalize_device_label(device_label)?;
 
         let entry = match self.auth_codes.get_mut(&email) {
             Some(e) => e,
@@ -230,27 +244,118 @@ impl AccountStore {
                     created_at: now,
                     vault_blob_id: None,
                     kdf_salt: None,
+                    password_salt: None,
+                    password_hash: None,
                 };
                 self.users.insert(id.clone(), user);
                 id
             }
         };
 
+        let session_token = self.issue_session(&user_id, label, now)?;
+        self.persist()?;
+
+        let user = self.users.get(&user_id).unwrap().clone();
+        Ok((session_token, user))
+    }
+
+    /// Registers a new user with email + client-derived auth hash and issues a 90-day session token.
+    pub fn register_password(
+        &mut self,
+        raw_email: &str,
+        auth_hash: &str,
+        device_label: Option<&str>,
+    ) -> Result<(String, User), AccountError> {
+        let now = now_unix_secs();
+        let email = normalize_email(raw_email)?;
+        validate_auth_hash(auth_hash)?;
+        let label = normalize_device_label(device_label)?;
+
+        if self.users.values().any(|u| u.email == email) {
+            return Err(AccountError::Conflict(
+                "An account with this email already exists. Try signing in instead.",
+            ));
+        }
+
+        let password_salt = generate_id()?;
+        let stored = sha256_hex(format!("{}:{}", password_salt, auth_hash).as_bytes());
+
+        let id = loop {
+            let candidate = generate_id()?;
+            if !self.users.contains_key(&candidate) {
+                break candidate;
+            }
+        };
+        let user = User {
+            id: id.clone(),
+            email,
+            plan: "beta".to_string(),
+            created_at: now,
+            vault_blob_id: None,
+            kdf_salt: None,
+            password_salt: Some(password_salt),
+            password_hash: Some(stored),
+        };
+        self.users.insert(id.clone(), user.clone());
+
+        let session_token = self.issue_session(&id, label, now)?;
+        self.persist()?;
+
+        Ok((session_token, user))
+    }
+
+    /// Verifies email + client-derived auth hash in constant time and issues a 90-day session token.
+    pub fn login_password(
+        &mut self,
+        raw_email: &str,
+        auth_hash: &str,
+        device_label: Option<&str>,
+    ) -> Result<(String, User), AccountError> {
+        let now = now_unix_secs();
+        let email = normalize_email(raw_email)?;
+        validate_auth_hash(auth_hash)?;
+        let label = normalize_device_label(device_label)?;
+
+        let user = match self.users.values().find(|u| u.email == email) {
+            Some(u) => u.clone(),
+            None => return Err(AccountError::Unauthorized("Incorrect email or password.")),
+        };
+
+        let (Some(salt), Some(stored_hash)) =
+            (user.password_salt.as_deref(), user.password_hash.as_deref())
+        else {
+            return Err(AccountError::Unauthorized("Incorrect email or password."));
+        };
+
+        let candidate = sha256_hex(format!("{}:{}", salt, auth_hash).as_bytes());
+        if !ct_eq(candidate.as_bytes(), stored_hash.as_bytes()) {
+            return Err(AccountError::Unauthorized("Incorrect email or password."));
+        }
+
+        let session_token = self.issue_session(&user.id, label, now)?;
+        self.persist()?;
+
+        Ok((session_token, user))
+    }
+
+    fn issue_session(
+        &mut self,
+        user_id: &str,
+        device_label: String,
+        now: u64,
+    ) -> io::Result<String> {
         let session_token = generate_write_token()?;
         let token_sha256 = sha256_hex(session_token.as_bytes());
         let session_id = generate_id()?;
         let session = Session {
             id: session_id,
-            user_id: user_id.clone(),
-            device_label: label,
+            user_id: user_id.to_string(),
+            device_label,
             created_at: now,
             expires_at: now.saturating_add(SESSION_TTL_SECS),
         };
         self.sessions.insert(token_sha256, session);
-        self.persist()?;
-
-        let user = self.users.get(&user_id).unwrap().clone();
-        Ok((session_token, user))
+        Ok(session_token)
     }
 
     /// Authenticates a Bearer session token and returns the associated user.
@@ -419,6 +524,24 @@ fn serialize_accounts_json(
             }
             None => out.push_str("null"),
         }
+        out.push_str(",\"password_salt\":");
+        match &u.password_salt {
+            Some(v) => {
+                out.push('"');
+                out.push_str(&escape_str(v));
+                out.push('"');
+            }
+            None => out.push_str("null"),
+        }
+        out.push_str(",\"password_hash\":");
+        match &u.password_hash {
+            Some(v) => {
+                out.push('"');
+                out.push_str(&escape_str(v));
+                out.push('"');
+            }
+            None => out.push_str("null"),
+        }
         out.push('}');
     }
     out.push_str("},\"sessions\":{");
@@ -497,6 +620,22 @@ fn parse_accounts_json(
                         .to_string(),
                 ),
             };
+            let password_salt = match u.get("password_salt") {
+                None | Some(json::Value::Null) => None,
+                Some(v) => Some(
+                    v.as_str()
+                        .ok_or_else(|| "password_salt must be string or null".to_string())?
+                        .to_string(),
+                ),
+            };
+            let password_hash = match u.get("password_hash") {
+                None | Some(json::Value::Null) => None,
+                Some(v) => Some(
+                    v.as_str()
+                        .ok_or_else(|| "password_hash must be string or null".to_string())?
+                        .to_string(),
+                ),
+            };
             users.insert(
                 id.clone(),
                 User {
@@ -506,6 +645,8 @@ fn parse_accounts_json(
                     created_at,
                     vault_blob_id,
                     kdf_salt,
+                    password_salt,
+                    password_hash,
                 },
             );
         }
@@ -685,6 +826,61 @@ mod tests {
         assert!(store
             .request_code_at("cool@example.com", base + AUTH_CODE_COOLDOWN_SECS)
             .is_ok());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn password_auth_persistence_and_legacy_json_compat() {
+        let dir = temp_dir("password-compat");
+        let legacy_json = r#"{"users":{"legacyid12345678901234":{"id":"legacyid12345678901234","email":"legacy@example.com","plan":"beta","created_at":1700000000,"vault_blob_id":null,"kdf_salt":null}},"sessions":{}}"#;
+        fs::write(dir.join("accounts.json"), legacy_json).unwrap();
+
+        let auth_hash = "a".repeat(64);
+        let token = {
+            let mut store = AccountStore::open(&dir).unwrap();
+            // Legacy user without password_salt/password_hash cannot log in with password.
+            assert!(matches!(
+                store.login_password("legacy@example.com", &auth_hash, None),
+                Err(AccountError::Unauthorized(_))
+            ));
+            // Registering with legacy user's email returns Conflict.
+            assert!(matches!(
+                store.register_password("legacy@example.com", &auth_hash, None),
+                Err(AccountError::Conflict(_))
+            ));
+            // Short auth_hash is rejected with BadRequest.
+            assert!(matches!(
+                store.register_password("new@example.com", "short", None),
+                Err(AccountError::BadRequest(_))
+            ));
+
+            let (token, user) = store
+                .register_password("  New@Example.com ", &auth_hash, Some("Laptop"))
+                .unwrap();
+            assert_eq!(user.email, "new@example.com");
+            assert!(user.password_salt.is_some());
+            assert!(user.password_hash.is_some());
+            token
+        };
+
+        // Raw auth_hash and session token must not appear in accounts.json.
+        let raw = fs::read_to_string(dir.join("accounts.json")).unwrap();
+        assert!(!raw.contains(&auth_hash));
+        assert!(!raw.contains(&token));
+
+        // Reopen from disk and verify password login works.
+        {
+            let mut store = AccountStore::open(&dir).unwrap();
+            let (_t2, user) = store
+                .login_password("new@example.com", &auth_hash, Some("Phone"))
+                .unwrap();
+            assert_eq!(user.email, "new@example.com");
+            assert!(matches!(
+                store.login_password("new@example.com", &"b".repeat(64), None),
+                Err(AccountError::Unauthorized(_))
+            ));
+        }
 
         let _ = fs::remove_dir_all(&dir);
     }
