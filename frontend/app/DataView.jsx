@@ -3,6 +3,7 @@ import { CalendarDays, Check, Copy, Download, HardDrive, Lock, Mail, MessageSqua
 import Panel from './ui/Panel.jsx'
 import SegmentedControl from './ui/SegmentedControl.jsx'
 import ConfirmPanel from './ui/ConfirmPanel.jsx'
+import PartnerConnectCard from './PartnerConnectCard.jsx'
 import { applyRetention, download, localJournalFile, save, wipe } from './storage.js'
 import { daysBetween, validate, validateObservations } from './dates.js'
 import './settings.css'
@@ -175,6 +176,8 @@ export default function DataView({ history, showEstimates, onToggleEstimates, on
           </button>
         </Setting>
       </div>
+
+      <PartnerConnectCard history={history} showEstimates={showEstimates} />
 
       <section className="card feedback-card" aria-label="Write to the engineers">
         <div className="feedback-head">

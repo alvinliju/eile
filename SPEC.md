@@ -40,7 +40,7 @@ All dates are civil calendar dates in `YYYY-MM-DD` form.
 ### Browser-Only Storage (`frontend/app/storage.js`)
 
 - `orbit.periods.v1` — JSON array of `{ start, end? }` periods (kept for backward compatibility with earlier local installs).
-- `eile.observations.v1` stores daily observations. `eile.notes.v1` stores optional private daily notes (max 280 chars per day, erased with the journal and excluded from appointment summaries by default). `eile.categories.v1` controls shortcuts, `eile.estimates.v1` controls estimate visibility, and `eile.onboarded.v1` records whether the optional first-run intro and founder's note were completed.
+- `eile.observations.v1` stores daily observations. `eile.notes.v1` stores optional private daily notes (max 280 chars per day, erased with the journal and excluded from appointment summaries by default). `eile.categories.v1` controls shortcuts, `eile.estimates.v1` controls estimate visibility, `eile.onboarded.v1` records whether the optional first-run intro and founder's note were completed, and `eile.partnerShare.v1` stores the local encrypted Partner Connect record (`id`, `writeToken`, `key`, `revision`, opt-in flags).
 - `eile.retention.days` — `'0'`, `'30'`, `'90'`, or `'365'`.
 - Writes check the last-read snapshot and reject edits if another tab modified storage.
 
@@ -60,7 +60,21 @@ All endpoints live under `/api/v1`. Responses set `Cache-Control: no-store`. Mut
 | Erasure & Deletion | `DELETE /journal`, `GET /me/deletion-preview`, `DELETE /me` | `DELETE /journal` clears periods and observations while keeping the account. `DELETE /me` requires a preview `If-Match: "delete-account:<revision>"`, deletes the Keycloak user first (`503` if upstream fails, preserving data for retry), writes a 15-minute login tombstone, and cascades account deletion. |
 | Partner Connect | `GET /partner/shares`, `POST /partner/shares`, `POST /partner/invites/accept`, `PUT /partner/shares/{id}/periods`, `GET /partner/shares/{id}/view`, `DELETE /partner/shares/{id}` | Owner creates single-use 24h invite links (`#partner-invite=<token>`) with selected period IDs, updates allowed periods with `If-Match`, or revokes anytime. Recipient accepts with a second account to read strictly date-only periods (never observations, BBT, or predictions) and can leave anytime. |
 
-## 4. Forecasting & Backtest API (`backend/main.py`)
+## 4. Zero-Knowledge Encrypted Blob Store (`blobstore/`)
+
+A standalone zero-dependency Rust HTTP/1.1 service (`127.0.0.1:8081`, proxied at `/api/v1/blobs` in dev) backed by an append-only chunked disk store (`chunks/chunk-*.bin` + atomic `meta.json`). The server never receives plaintext health data or decryption keys; encryption (`AES-256-GCM`) happens strictly on-device in `frontend/app/crypto.js` and partner share keys travel only in the URL `#partner=<id>.<key>` fragment.
+
+| Endpoint | Contract |
+|---|---|
+| `GET /api/v1/blobs/health` | Returns `200 {"ok":true}`. |
+| `POST /api/v1/blobs` | Accepts `{ ciphertext, iv, ttl_days? }` (max 256 KiB; `ttl_days` default `90`, `0` = until revoked, max `365`). Returns `201 { id, write_token, revision: 1, updated_at, expires_at }`. Only the SHA-256 hash of `write_token` is stored. |
+| `GET /api/v1/blobs/{id}` | Returns `200 { id, ciphertext, iv, revision, updated_at, expires_at }` with `Cache-Control: no-store` and `ETag: "<revision>"`, or `404` if revoked/expired. |
+| `PUT /api/v1/blobs/{id}` | Requires `Authorization: Bearer <write_token>` (`401`/`403`) and `If-Match: "<revision>"` (`428`/`412`). Writes updated ciphertext and increments revision. |
+| `DELETE /api/v1/blobs/{id}` | Requires `Authorization: Bearer <write_token>`. Immediately revokes the share (`204 No Content`). |
+
+Partner Connect (`frontend/app/PartnerConnectCard.jsx`, `frontend/app/PartnerReader.jsx`) always includes period dates and current cycle day, with explicit opt-in toggles for calendar estimates/phase, today's mood, and today's energy & physical symptoms. Private daily notes, sex, contraceptives, and BBT are never included in partner shares.
+
+## 5. Forecasting & Backtest API (`backend/main.py`)
 
 Runs as a separate local-only FastAPI process for development and evaluation. The React calendar does not call these routes and only displays its own calendar estimates.
 

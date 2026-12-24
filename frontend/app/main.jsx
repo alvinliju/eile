@@ -7,12 +7,14 @@ import HistoryView from './HistoryView.jsx'
 import DataView from './DataView.jsx'
 import { readHistory, readShowEstimates, saveShowEstimates } from './storage.js'
 import { buildDayIndex } from './dayIndex.js'
+import { parsePartnerHash, schedulePartnerSync } from './partnerShare.js'
 import './style.css'
 
 const DayPanel = lazy(() => import('./DayPanel.jsx'))
 const CheckInModal = lazy(() => import('./CheckInModal.jsx'))
 const CycleHistoryModal = lazy(() => import('./CycleHistoryModal.jsx'))
 const Onboarding = lazy(() => import('./Onboarding.jsx'))
+const PartnerReader = lazy(() => import('./PartnerReader.jsx'))
 const tabs = { Today: Sun, Calendar: CalendarDays, Insights: ChartNoAxesColumn, Settings: Settings2 }
 
 function needsOnboarding(history) {
@@ -32,6 +34,7 @@ function App() {
   const [editingPeriods, setEditingPeriods] = useState(null)
   const [showOnboarding, setShowOnboarding] = useState(() => needsOnboarding(readHistory()))
   const [showEstimates, setEstimates] = useState(readShowEstimates)
+  const [partnerLink, setPartnerLink] = useState(() => parsePartnerHash(window.location.hash))
   const [error, setError] = useState('')
   const dayIndex = useMemo(() => buildDayIndex(history.periods, history.observations), [history])
   const day = selected ?? history.date
@@ -70,6 +73,37 @@ function App() {
       document.removeEventListener('visibilitychange', resume)
     }
   }, [history, selected])
+
+  useEffect(() => {
+    function onHashChange() {
+      setPartnerLink(parsePartnerHash(window.location.hash))
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  // Seamlessly re-encrypt & update the same partner blob whenever journal or estimates change.
+  useEffect(() => {
+    if (partnerLink || history.error) return
+    schedulePartnerSync(history, showEstimates)
+  }, [history, showEstimates, partnerLink])
+
+  if (partnerLink) {
+    return (
+      <Suspense fallback={<main role="status">Opening partner view…</main>}>
+        <PartnerReader
+          id={partnerLink.id}
+          shareKey={partnerLink.key}
+          onClose={() => {
+            if (window.location.hash) {
+              window.history.replaceState(null, '', window.location.pathname + window.location.search)
+            }
+            setPartnerLink(null)
+          }}
+        />
+      </Suspense>
+    )
+  }
 
   if (history.error) return <main role="alert">{history.error}</main>
   const shared = {
