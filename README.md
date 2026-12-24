@@ -4,6 +4,10 @@ A free, open-source, self-hostable period-tracking server and calendar.
 
 No ads, no trackers, no analytics SDKs, no hidden scoring rules. This release uses only local device storage. The separate sync API remains available for development. Every product rule, API contract, database table, and forecasting calculation is open to read in [SPEC.md](SPEC.md).
 
+## Download for Android
+
+[Download Eile for Android](https://github.com/alvinliju/eile/releases/latest/download/eile-android.apk)
+
 ## Run the browser calendar (no server)
 
 Requires Node 22.12+ or 24.
