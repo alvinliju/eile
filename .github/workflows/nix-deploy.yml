@@ -1,0 +1,72 @@
+name: Nix Build & Deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'flake.nix'
+      - 'flake.lock'
+      - 'nix/**'
+      - 'blobstore/**'
+      - '.github/workflows/nix-deploy.yml'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Deployment mode (plan = dry run, apply = live deploy)'
+        required: true
+        default: 'plan'
+        type: choice
+        options:
+          - plan
+          - apply
+
+jobs:
+  nix-check-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Enable Magic Nix Cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Run pure Nix flake checks (builds & tests eile-blobstore)
+        run: nix flake check
+
+      - name: Build reproducible Linux eile-blobstore package
+        run: nix build .#blobstore
+
+  nix-deploy:
+    needs: nix-check-and-build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Nix
+        uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Enable Magic Nix Cache
+        uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Run nix deploy (${{ inputs.mode }})
+        env:
+          HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
+          HETZNER_USER: ${{ secrets.HETZNER_USER }}
+          HETZNER_SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+        run: |
+          if [ -z "$HETZNER_HOST" ]; then
+            echo "HETZNER_HOST secret is not set; skipping remote deploy."
+            exit 0
+          fi
+          KEY_ARGS=""
+          if [ -n "$HETZNER_SSH_KEY" ]; then
+            mkdir -p ~/.ssh
+            printf '%s\n' "$HETZNER_SSH_KEY" > ~/.ssh/deploy_key
+            chmod 600 ~/.ssh/deploy_key
+            KEY_ARGS="--key $HOME/.ssh/deploy_key"
+          fi
+          # shellcheck disable=SC2086
+          nix run .#deploy -- --${{ inputs.mode }} --host "$HETZNER_HOST" --user "${HETZNER_USER:-root}" $KEY_ARGS
