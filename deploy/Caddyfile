@@ -1,0 +1,28 @@
+# Production Caddyfile for Hetzner (replace eile.app with your domain)
+eile.app {
+    encode zstd gzip
+
+    # Zero-knowledge encrypted blob store (Rust binary on localhost:8081)
+    handle /api/v1/blobs/* {
+        reverse_proxy 127.0.0.1:8081
+    }
+
+    # Static Android beta APK downloads
+    handle /downloads/* {
+        root * /var/www/eile
+        file_server
+    }
+
+    # Static landing page (/) and React app (/app/)
+    handle {
+        root * /var/www/eile/dist
+        try_files {path} {path}/ /app/index.html
+        file_server
+    }
+
+    header {
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "no-referrer"
+        X-Frame-Options "DENY"
+    }
+}

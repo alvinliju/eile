@@ -24,4 +24,4 @@ A file for [guiding coding agents](https://agents.md/).
 - Never fabricate data: omitted `end` stays `NULL`/`undefined`; estimates never create period records; missing logs are not long cycles.
 - Do not promote a learned model over the median baseline without held-out, participant-split validation. Calendar-method UI estimates (dotted ongoing period continuation, next period, plausible fertile window, plausible ovulation) must be clearly labeled as calendar estimates (not for contraception), toggleable off in Account settings, and never persisted.
 - Keep exactly three root Markdown files: `README.md`, `SPEC.md`, and `AGENTS.md`. Update `SPEC.md` when any API contract, schema, or product rule changes.
-- Never create a GitHub issue, open a PR, or push commits; leave that to the user.
+

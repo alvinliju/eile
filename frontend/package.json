@@ -6,6 +6,7 @@
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "vite build",
     "build:mobile": "CAPACITOR_BUILD=1 vite build",
+    "android:sync": "npm run build:mobile && npx cap sync android",
     "ios:sync": "npm run build:mobile && npx cap sync ios",
     "ios:open": "npx cap open ios"
   },

@@ -1,0 +1,180 @@
+name: Release Web, Rust Blobstore & Android APK
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag label (used when triggered manually)'
+        required: false
+        default: 'beta'
+
+permissions:
+  contents: write
+
+jobs:
+  build-web-and-blobstore:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend web bundle
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build
+
+      - name: Test & build Rust blobstore (linux-x86_64)
+        run: |
+          cargo test --manifest-path blobstore/Cargo.toml
+          cargo build --release --manifest-path blobstore/Cargo.toml
+          cp blobstore/target/release/eile-blobstore blobstore/target/release/eile-blobstore-linux-x86_64
+
+      - name: Upload web dist & blobstore artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: eile-server-bundle
+          path: |
+            frontend/dist
+            blobstore/target/release/eile-blobstore-linux-x86_64
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build mobile web bundle & sync Capacitor Android
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run build:mobile
+          if [ ! -d frontend/android ]; then
+            npm --prefix frontend install --no-save @capacitor/android
+            npx --prefix frontend cap add android
+          fi
+          npx --prefix frontend cap sync android
+
+      - name: Build Android APK (signed release if keystore configured, else installable beta debug APK)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          TAG="${GITHUB_REF_NAME:-${{ inputs.tag || 'beta' }}}"
+          mkdir -p out-apk
+          cd frontend/android
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
+            ./gradlew assembleRelease \
+              -Pandroid.injected.signing.store.file="$PWD/release.keystore" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+            cp app/build/outputs/apk/release/app-release.apk "../../out-apk/eile-${TAG}.apk"
+            rm -f release.keystore
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "../../out-apk/eile-${TAG}.apk"
+          fi
+          cp "../../out-apk/eile-${TAG}.apk" "../../out-apk/eile-latest.apk"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eile-android-apk
+          path: out-apk/*.apk
+
+  publish-github-release:
+    needs: [build-web-and-blobstore, build-android]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Download server bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: eile-server-bundle
+          path: release-bundle
+
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: eile-android-apk
+          path: release-apk
+
+      - name: Generate checksums & publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p assets
+          cp release-apk/eile-${GITHUB_REF_NAME}.apk assets/
+          cp release-bundle/blobstore/target/release/eile-blobstore-linux-x86_64 assets/
+          (cd assets && sha256sum * > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" assets/* \
+            --title "Eile $GITHUB_REF_NAME" \
+            --generate-notes
+
+  deploy-hetzner:
+    needs: [build-web-and-blobstore, build-android]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Download server bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: eile-server-bundle
+          path: release-bundle
+
+      - name: Download Android APK
+        uses: actions/download-artifact@v4
+        with:
+          name: eile-android-apk
+          path: release-apk
+
+      - name: Deploy web, Rust blobstore & latest APK to Hetzner
+        env:
+          HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
+          HETZNER_USER: ${{ secrets.HETZNER_USER }}
+          HETZNER_SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+        run: |
+          if [ -z "$HETZNER_HOST" ] || [ -z "$HETZNER_SSH_KEY" ]; then
+            echo "Skipping Hetzner deploy: HETZNER_HOST or HETZNER_SSH_KEY secret not set."
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$HETZNER_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          TARGET="${HETZNER_USER:-root}@$HETZNER_HOST"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$TARGET" \
+            "mkdir -p /var/www/eile/dist /var/www/eile/downloads /var/lib/eile-blobstore/data"
+          rsync -az --delete -e "ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new" \
+            release-bundle/frontend/dist/ "$TARGET:/var/www/eile/dist/"
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new \
+            release-bundle/blobstore/target/release/eile-blobstore-linux-x86_64 "$TARGET:/usr/local/bin/eile-blobstore.new"
+          scp -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new \
+            release-apk/eile-latest.apk "$TARGET:/var/www/eile/downloads/eile-latest.apk"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=accept-new "$TARGET" \
+            "mv /usr/local/bin/eile-blobstore.new /usr/local/bin/eile-blobstore && chmod +x /usr/local/bin/eile-blobstore && systemctl restart eile-blobstore"
