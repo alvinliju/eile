@@ -164,7 +164,7 @@ export default function Onboarding({ history, onComplete }) {
                 <SoftIcon kind="flow_medium" size={56} />
               </div>
               <h1>When did your last period start?</h1>
-              <p className="onboarding-sub">Optional — skip this if you don’t remember or want to log later on the calendar.</p>
+              <p className="onboarding-sub">Optional. Skip this if you don’t remember or want to log later on the calendar.</p>
 
               <div className="onboard-quick-dates">
                 {quickDates.map(item => (
@@ -259,17 +259,17 @@ export default function Onboarding({ history, onComplete }) {
                   <Heart size={14} fill="currentColor" aria-hidden="true" />
                   <span>A note from the founder</span>
                 </div>
-                <h1>Why we built Eile</h1>
+                <h1>Why I built Eile</h1>
                 <p>
-                  Nobody should have to pay a subscription to anyone just to track their own cycle — or be forced to trust third parties with their most sensitive health data.
+                  Hi. I'm Alvin. Nobody should have to pay a subscription just to track their own cycle, or trust third parties with their most sensitive health data.
                 </p>
                 <p>
-                  All my life, I’ve built things that nobody really needed. This is different. This feels genuinely worth all the effort.
+                  All my life I've built things that nobody really needed. This is different, and worth all the effort.
                 </p>
                 <p>
-                  If you run into any bug, anything confusing, or something you wish Eile did better, please write to us directly from Settings or email{' '}
+                  If you run into any bug, anything confusing, or something you wish Eile did better, write to us from Settings or email{' '}
                   <a href={`mailto:${ENGINEER_EMAIL}?subject=${encodeURIComponent('[Eile] Hi from a new user')}`}>{ENGINEER_EMAIL}</a>.
-                  {' '}I can assure you we’ll take care of it in <strong>under 7 days</strong>.
+                  {' '}I can assure you we'll take care of it in <strong>under 7 days</strong>.
                 </p>
                 <div className="founder-signoff">
                   <Sparkles size={15} aria-hidden="true" />
