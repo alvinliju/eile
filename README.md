@@ -27,21 +27,21 @@
 
 <table align="center">
   <tr>
-    <td align="center">
+    <td align="center" valign="top">
       <img src="docs/screenshots/today.png" alt="Today cycle ring" width="195" /><br />
-      <sub><strong>Today</strong> · Cycle ring &amp; quick actions</sub>
+      <sub><strong>Today</strong></sub>
     </td>
-    <td align="center">
-      <img src="docs/screenshots/track.png" alt="Daily check-in" width="195" /><br />
-      <sub><strong>Check-in</strong> · Moods, sleep &amp; energy</sub>
+    <td align="center" valign="top">
+      <img src="docs/screenshots/checkin.png" alt="Daily check-in" width="195" /><br />
+      <sub><strong>Check-in</strong></sub>
     </td>
-    <td align="center">
+    <td align="center" valign="top">
       <img src="docs/screenshots/calendar.png" alt="Calendar view" width="195" /><br />
-      <sub><strong>Calendar</strong> · Direct tap logging</sub>
+      <sub><strong>Calendar</strong></sub>
     </td>
-    <td align="center">
+    <td align="center" valign="top">
       <img src="docs/screenshots/insights.png" alt="Insights and patterns" width="195" /><br />
-      <sub><strong>Insights</strong> · Trends &amp; symptom patterns</sub>
+      <sub><strong>Insights</strong></sub>
     </td>
   </tr>
 </table>
