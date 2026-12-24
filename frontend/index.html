@@ -3,173 +3,191 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="description" content="Eile is a free, open-source period tracker that stays on your device. No account, no ads, no analytics, and no paywalls.">
+    <meta name="description" content="eile: a free, open-source period tracker that stays on your device.">
     <meta name="theme-color" content="#fffefa">
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='%23fffefa' stroke='%23e43237' stroke-width='3'/%3E%3Cpath d='M16 9c0 0-5 5.8-5 9.2a5 5 0 0 0 10 0C21 14.8 16 9 16 9Z' fill='%23e43237'/%3E%3C/svg%3E">
-    <title>eile: private period tracker</title>
+    <title>eile</title>
     <style>
       :root {
         --paper: #fffefa;
-        --ink: #22201e;
-        --subtle: #666460;
-        --line: #e9e8e7;
-        --teal: #00849e;
-        --teal-ink: #066a78;
+        --ink: #2f2a27;
+        --muted: #7a736d;
+        --teal: #066a78;
+        --rose: #d93848;
+        --blush: #fff3f4;
+        --line: #ede8e1;
       }
 
-      * { box-sizing: border-box; }
-      body {
+      * {
+        box-sizing: border-box;
         margin: 0;
+        padding: 0;
+      }
+
+      html {
+        -webkit-text-size-adjust: 100%;
+        scroll-behavior: smooth;
+      }
+
+      body {
+        min-height: 100vh;
         background: var(--paper);
         color: var(--ink);
-        font: 17px/1.68 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        font-size: 15.5px;
+        line-height: 1.6;
         -webkit-font-smoothing: antialiased;
       }
 
+      a {
+        color: var(--teal);
+        text-decoration: underline;
+        text-decoration-color: rgba(6, 106, 120, 0.38);
+        text-decoration-thickness: 1.2px;
+        text-underline-offset: 2.5px;
+        transition: color 120ms ease, text-decoration-color 120ms ease;
+      }
+
+      a:hover {
+        color: var(--rose);
+        text-decoration-color: rgba(217, 56, 72, 0.55);
+      }
+
       main {
-        max-width: 58ch;
-        margin: clamp(2.5rem, 9vh, 5.5rem) auto 5rem;
+        max-width: 580px;
+        margin: clamp(2.5rem, 8vh, 4.75rem) auto 5.5rem;
         padding: 0 1.4rem;
       }
 
-      h1 {
-        margin: 0 0 0.45em;
-        font-size: clamp(2rem, 5vw, 2.4rem);
-        letter-spacing: -0.045em;
-        line-height: 1.1;
-        font-weight: 740;
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 20px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        color: var(--ink);
+        margin-bottom: 1.25rem;
+      }
+
+      .drop-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--rose);
+        display: inline-block;
+      }
+
+      section + section {
+        margin-top: 2.25rem;
+      }
+
+      p + p {
+        margin-top: 0.85rem;
       }
 
       h2 {
-        margin: 2.2rem 0 0.55rem;
-        font-size: 1.02rem;
-        letter-spacing: -0.015em;
+        font-size: 15px;
         font-weight: 700;
-      }
-
-      p {
-        margin: 0 0 0.95rem;
+        color: var(--ink);
+        margin-bottom: 0.55rem;
       }
 
       ul {
-        margin: 0.4rem 0 1rem;
-        padding-left: 1.2rem;
+        list-style-type: disc;
+        margin-left: 1.2rem;
       }
 
-      li {
-        margin: 0.4rem 0;
+      li::marker {
+        color: #e4848c;
       }
 
-      a {
-        color: var(--teal-ink);
-        text-underline-offset: 0.18em;
+      li + li {
+        margin-top: 0.55rem;
       }
 
-      .actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 10px;
-        margin: 1.5rem 0 2rem;
+      .soft-note {
+        margin-top: 1.2rem;
+        padding: 0.9rem 1.05rem;
+        background: var(--blush);
+        border: 1px solid #f9dce0;
+        border-radius: 12px;
+        font-size: 14.5px;
       }
-
-      .btn-primary,
-      .btn-secondary {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 44px;
-        padding: 9px 20px;
-        border-radius: 999px;
-        text-decoration: none;
-        font-size: 15px;
-        font-weight: 600;
-      }
-
-      .btn-primary {
-        background: var(--teal);
-        color: #fff;
-      }
-      .btn-primary:hover { background: var(--teal-ink); }
-
-      .btn-secondary {
-        background: #f2f1ec;
-        color: var(--ink);
-      }
-      .btn-secondary:hover { background: #e8e6df; }
 
       figure {
-        margin: 1.8rem 0;
+        margin: 1.4rem 0;
       }
 
       figure img {
         display: block;
         width: 100%;
+        max-width: 440px;
         height: auto;
-        border-radius: 16px;
+        border-radius: 14px;
         border: 1px solid var(--line);
       }
 
       figcaption {
-        margin-top: 0.55rem;
-        font-size: 13.5px;
-        color: var(--subtle);
+        margin-top: 0.45rem;
+        font-size: 13px;
+        color: var(--muted);
       }
 
       footer {
         margin-top: 2.6rem;
-        padding-top: 1.2rem;
+        padding-top: 1rem;
         border-top: 1px solid var(--line);
-        font-size: 14px;
-        color: var(--subtle);
-        display: flex;
-        flex-wrap: wrap;
-        gap: 16px;
+        font-size: 13.5px;
+        color: var(--muted);
       }
     </style>
   </head>
   <body>
     <main>
-      <h1>Eile</h1>
-      <p>
-        a free, open-source period tracker that stays on your device. no account, no ads, no analytics, and no paywalls locking your own history. named after Eileithyia, the greek goddess of childbirth and midwifery.
-      </p>
+      <div class="brand"><span class="drop-dot" aria-hidden="true"></span>eile</div>
 
-      <div class="actions">
-        <a class="btn-primary" href="/app/">Open web app</a>
-        <a class="btn-secondary" href="/downloads/eile-latest.apk">Download Android APK</a>
-      </div>
+      <section>
+        <p>
+          eile is a free, open-source period tracker that stays quietly on your device. no account, no ads, no analytics, and no paywalls locking your own history. named after Eileithyia, the greek goddess of childbirth and midwifery.
+        </p>
+        <p class="soft-note">
+          you can <a href="/app/">open the web app right here</a> or <a href="/downloads/eile-latest.apk">download the android apk</a>. everything works offline in your browser or phone.
+        </p>
+      </section>
 
-      <h2>what is inside</h2>
-      <ul>
-        <li><strong>cycle ring and calendar:</strong> log periods directly on the calendar with optional, clearly labeled calendar estimates (never for contraception, and you can turn them off anytime).</li>
-        <li><strong>daily tracking:</strong> log flow, moods, symptoms, sleep, energy, sex, contraception, and private daily notes.</li>
-        <li><strong>insights and clinic summary:</strong> see cycle trends, multi-cycle symptom patterns with unlogged days clearly separated from logged ones, and a one-page printable summary for appointments.</li>
-        <li><strong>encrypted partner connect:</strong> if you want, share a live read-only snapshot (period days, fertile window, ovulation, pms days, and optionally mood or symptoms) encrypted on your device with AES-256-GCM. the server only holds ciphertext and never sees your dates or key.</li>
-        <li><strong>portable backups:</strong> export or import your full journal as JSON anytime, or turn on auto-delete.</li>
-      </ul>
+      <section>
+        <h2>what it does:</h2>
+        <ul>
+          <li><strong>cycle ring and calendar.</strong> log periods directly on the calendar with optional, clearly labeled calendar estimates (never for contraception, and you can switch them off anytime).</li>
+          <li><strong>daily tracking.</strong> log flow, moods, symptoms, sleep, energy, sex, grouped contraception methods, and private daily notes.</li>
+          <li><strong>insights and clinic summary.</strong> see cycle trends, multi-cycle symptom patterns with unlogged days kept distinct from logged ones, and a one-page printable summary for doctor visits.</li>
+          <li><strong>encrypted partner connect.</strong> optionally share a live read-only snapshot (period days, fertile window, ovulation, pms days, and optionally mood or symptoms) encrypted on your device with AES-256-GCM. the server only holds ciphertext and never sees your dates or decryption key.</li>
+          <li><strong>portable backups.</strong> export or import your full journal as JSON anytime, or turn on auto-delete.</li>
+        </ul>
+      </section>
 
-      <h2>why i built it, and why it is free</h2>
-      <p>
-        hi. i'm alvin. i live in kerala, india, and spend most of my time messing with computers. i built eile because nobody should have to pay a subscription just to track their own body, or hand their most sensitive health data over to third parties and ad networks.
-      </p>
-      <p>
-        most of my life i have built things that nobody really needed. this one is different, and worth all the effort. the best tools quietly earn a place in your life without nagging you or getting in the way.
-      </p>
+      <section>
+        <h2>why i built it, and why it is free:</h2>
+        <p>
+          hi. i'm <a href="https://alvinliju.me/">alvin</a>. i live in kerala, india, and spend most of my time messing with computers. i built eile because nobody should have to pay a subscription just to track their own body, or hand their most sensitive health data over to third parties and ad networks.
+        </p>
+        <p>
+          all my life i have built things that nobody really needed. this one is different, and worth all the effort. the best tools quietly earn a place in your life without nagging you or getting in the way.
+        </p>
 
-      <figure>
-        <img src="/workplace.jpg" alt="A small cat wrapped in a blanket sitting in front of an old monitor and a wall of server cables" loading="lazy">
-        <figcaption>an accurate representation of me and my workplace.</figcaption>
-      </figure>
+        <figure>
+          <img src="/workplace.jpg" alt="a small cat wrapped in a blanket sitting in front of an old monitor and a wall of server cables" loading="lazy">
+          <figcaption>an accurate representation of me and my workplace.</figcaption>
+        </figure>
 
-      <p>
-        core tracking, insights, and manual JSON backups are free forever. if you run into any bug, anything confusing, or something you wish eile did better, write directly from settings or email <a href="mailto:alvinliju44@gmail.com">alvinliju44@gmail.com</a>. i can assure you we will take care of it in under 7 days.
-      </p>
+        <p>
+          core tracking, insights, and manual JSON backups are free forever. i have a day job, so i can keep the servers running with that, along with donations and optional paid users for encrypted sync and partner features. if you run into any bug, anything confusing, or something you wish eile did better, write directly from settings or email <a href="mailto:alvinliju44@gmail.com">alvinliju44@gmail.com</a>. i can assure you we will take care of it in under 7 days.
+        </p>
+      </section>
 
       <footer>
-        <a href="/app/">web app</a>
-        <a href="/downloads/eile-latest.apk">android apk</a>
-        <a href="/LICENSE.txt">license</a>
-        <a href="mailto:alvinliju44@gmail.com">alvinliju44@gmail.com</a>
+        <a href="/app/">web app</a> · <a href="/downloads/eile-latest.apk">android apk</a> · <a href="/LICENSE.txt">license</a> · <a href="mailto:alvinliju44@gmail.com">email</a>
       </footer>
     </main>
   </body>
