@@ -1,3 +1,4 @@
+import { apiUrl } from './apiBase'
 import { DEFAULT_CATALOG, defaultKindLabels } from './catalog'
 import { daysBetween, offsetDay, periodOn } from './dates'
 import { computeCycleEstimates } from './dayIndex'
@@ -10,7 +11,7 @@ import type {
 } from './types'
 
 export const PARTNER_SHARE_STORAGE_KEY = 'eile.partnerShare.v1'
-const BLOBS_BASE = '/api/v1/blobs'
+const BLOBS_BASE = apiUrl('/api/v1/blobs')
 
 const MOOD_KINDS = new Set(
   (DEFAULT_CATALOG.find(c => c.id === 'mood')?.items ?? []).map(item => item.kind),

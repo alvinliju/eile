@@ -28,6 +28,8 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       - name: Build frontend web bundle
+        env:
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
         run: |
           npm --prefix frontend ci
           npm --prefix frontend run build
@@ -70,6 +72,8 @@ jobs:
           packages: 'platform-tools platforms;android-37'
 
       - name: Build mobile web bundle & sync Capacitor Android
+        env:
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
         run: |
           npm --prefix frontend ci
           npm --prefix frontend run build:mobile
@@ -133,6 +137,7 @@ jobs:
         run: |
           mkdir -p assets
           cp release-apk/eile-${GITHUB_REF_NAME}.apk assets/
+          cp release-apk/eile-latest.apk assets/
           cp release-bundle/blobstore/target/release/eile-blobstore-linux-x86_64 assets/
           (cd assets && sha256sum * > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" assets/* \

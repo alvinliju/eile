@@ -1,3 +1,4 @@
+import { apiUrl } from './apiBase'
 import { decryptJson, deriveVaultKey, encryptJson, generateSalt } from './crypto'
 import { today, validDate } from './dates'
 import { clearPartnerShare, readPartnerShare, savePartnerShare } from './partnerShare'
@@ -426,7 +427,7 @@ function snapshotsHaveSameContent(a: VaultSnapshot, b: VaultSnapshot): boolean {
 
 async function apiRequest(url: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(url, init)
+    return await fetch(apiUrl(url), init)
   } catch {
     throw new Error('Could not reach the sync server. Your local journal is unaffected.')
   }
