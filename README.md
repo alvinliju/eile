@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://eileapp.github.io/app/">Open Web App</a> ·
+  <a href="https://5-222-125-108.sslip.io/app/">Open Web App</a> ·
   <a href="https://github.com/alvinliju/eile/releases/latest/download/eile-latest.apk">Download Android APK</a> ·
   <a href="SPEC.md">Read SPEC.md</a> ·
   <a href="LICENSE">MIT License</a>

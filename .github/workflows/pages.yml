@@ -37,13 +37,13 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Build static landing page and web app for GitHub Pages
+      - name: Build static landing page for GitHub Pages (web app served on Hetzner)
         env:
           VITE_BASE: ${{ steps.pages.outputs.base_path }}/
-          VITE_API_BASE: ${{ vars.VITE_API_BASE || 'https://5-222-125-108.sslip.io' }}
         run: |
           npm --prefix frontend ci
           npm --prefix frontend run build
+          rm -rf frontend/dist/app frontend/dist/assets
           touch frontend/dist/.nojekyll
 
       - name: Upload Pages artifact
