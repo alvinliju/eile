@@ -2,8 +2,11 @@
 eile.app {
     encode zstd gzip
 
-    # Zero-knowledge encrypted blob store (Rust binary on localhost:8081)
-    handle /api/v1/blobs/* {
+    # Zero-knowledge encrypted vault sync & blob store (Rust binary on localhost:8081)
+    @api {
+        path /api/v1/auth/* /api/v1/vault* /api/v1/account* /api/v1/blobs/*
+    }
+    handle @api {
         reverse_proxy 127.0.0.1:8081
     }
 
