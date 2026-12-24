@@ -1,4 +1,11 @@
-# Production Caddyfile for Hetzner (replace eile.app with your domain)
+# Production Caddyfile for Hetzner.
+# Replace eile.app with your domain.
+#
+# Deploying API-only for https://eileapp.github.io before buying a custom domain:
+# Replace `eile.app` below with `<hetzner-ip-with-dashes>.sslip.io`
+# (for example `5-222-125-108.sslip.io`) so Caddy provisions a valid Let's Encrypt
+# TLS certificate automatically. The Rust blobstore handles CORS for
+# https://eileapp.github.io out of the box (configurable via EILE_CORS_ORIGINS).
 eile.app {
     encode zstd gzip
 

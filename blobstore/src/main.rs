@@ -1,4 +1,5 @@
 mod accounts;
+mod email;
 mod http;
 mod sha256;
 mod store;
@@ -9,7 +10,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use crate::accounts::AccountStore;
-use crate::http::AppState;
+use crate::email::ResendConfig;
+use crate::http::{parse_cors_origins, AppState};
 use crate::store::ChunkStore;
 
 fn main() {
@@ -17,6 +19,8 @@ fn main() {
     let data_dir = env::var("EILE_BLOB_DIR").unwrap_or_else(|_| "./blobstore-data".to_string());
     let is_production = env::var("EILE_ENV").ok().as_deref() == Some("production");
     let require_paid = env::var("EILE_REQUIRE_PAID").ok().as_deref() == Some("1");
+    let resend = ResendConfig::from_env();
+    let cors_origins = parse_cors_origins(env::var("EILE_CORS_ORIGINS").ok().as_deref());
 
     let blob_store = match ChunkStore::open(&data_dir) {
         Ok(s) => Arc::new(Mutex::new(s)),
@@ -49,6 +53,8 @@ fn main() {
         account_store,
         is_production,
         require_paid,
+        resend,
+        cors_origins,
     };
 
     let listener = match TcpListener::bind(&addr) {

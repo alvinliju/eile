@@ -9,6 +9,12 @@ Group=eile
 WorkingDirectory=/var/lib/eile-blobstore
 Environment=EILE_BLOB_ADDR=127.0.0.1:8081
 Environment=EILE_BLOB_DIR=/var/lib/eile-blobstore/data
+Environment=EILE_ENV=production
+# Optional secrets/overrides file (chmod 600, owned by root:eile or eile:eile):
+#   RESEND_API_KEY=re_...
+#   RESEND_FROM="Eile <login@yourdomain.com>"  (defaults to "Eile <onboarding@resend.dev>")
+#   EILE_CORS_ORIGINS="https://eileapp.github.io,capacitor://localhost,http://localhost"
+EnvironmentFile=-/etc/eile/blobstore.env
 ExecStart=/usr/local/bin/eile-blobstore
 Restart=on-failure
 RestartSec=2

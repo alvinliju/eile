@@ -8,6 +8,7 @@ use crate::store::json::{self, escape_str};
 use crate::store::now_unix_secs;
 
 pub const AUTH_CODE_TTL_SECS: u64 = 600;
+pub const AUTH_CODE_COOLDOWN_SECS: u64 = 30;
 pub const AUTH_CODE_MAX_ATTEMPTS: u8 = 5;
 pub const SESSION_TTL_SECS: u64 = 90 * 86_400;
 pub const MAX_DEVICE_LABEL_BYTES: usize = 128;
@@ -113,7 +114,7 @@ impl AccountStore {
         Ok(store)
     }
 
-    /// Generates and stores a 6-digit login code for `email`, logging it to stderr.
+    /// Generates and stores a 6-digit login code for `email`.
     pub fn request_code(&mut self, raw_email: &str) -> Result<(String, String), AccountError> {
         self.request_code_at(raw_email, now_unix_secs())
     }
@@ -124,6 +125,13 @@ impl AccountStore {
         now: u64,
     ) -> Result<(String, String), AccountError> {
         let email = normalize_email(raw_email)?;
+        if let Some(existing) = self.auth_codes.get(&email) {
+            if now.saturating_sub(existing.last_sent_at) < AUTH_CODE_COOLDOWN_SECS {
+                return Err(AccountError::TooManyRequests(
+                    "Please wait a few seconds before requesting another code.",
+                ));
+            }
+        }
         let code = generate_login_code()?;
         let code_sha256 = sha256_hex(code.as_bytes());
         self.auth_codes.insert(
@@ -135,8 +143,12 @@ impl AccountStore {
                 last_sent_at: now,
             },
         );
-        eprintln!("[eile-auth] Login code for {}: {}", email, code);
         Ok((email, code))
+    }
+
+    /// Removes any pending login code for `email` (e.g. if outbound email delivery fails).
+    pub fn clear_pending_code(&mut self, email: &str) {
+        self.auth_codes.remove(email);
     }
 
     /// Verifies a login code in constant time, creates the user if new, and issues a session token.
@@ -345,6 +357,15 @@ impl AccountStore {
         user.plan = plan.to_string();
         self.persist()?;
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub fn backdate_code_sent_at(&mut self, raw_email: &str, secs: u64) {
+        if let Ok(email) = normalize_email(raw_email) {
+            if let Some(entry) = self.auth_codes.get_mut(&email) {
+                entry.last_sent_at = entry.last_sent_at.saturating_sub(secs);
+            }
+        }
     }
 
     fn persist(&self) -> io::Result<()> {
@@ -642,6 +663,28 @@ mod tests {
                 Err(AccountError::Unauthorized(_))
             ));
         }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn request_code_enforces_cooldown() {
+        let dir = temp_dir("cooldown");
+        let base = now_unix_secs();
+        let mut store = AccountStore::open(&dir).unwrap();
+
+        assert!(store.request_code_at("cool@example.com", base).is_ok());
+        assert!(matches!(
+            store.request_code_at("cool@example.com", base + 10),
+            Err(AccountError::TooManyRequests(_))
+        ));
+        assert!(matches!(
+            store.request_code_at("cool@example.com", base + AUTH_CODE_COOLDOWN_SECS - 1),
+            Err(AccountError::TooManyRequests(_))
+        ));
+        assert!(store
+            .request_code_at("cool@example.com", base + AUTH_CODE_COOLDOWN_SECS)
+            .is_ok());
 
         let _ = fs::remove_dir_all(&dir);
     }

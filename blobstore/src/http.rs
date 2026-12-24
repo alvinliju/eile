@@ -6,6 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use crate::accounts::{AccountError, AccountStore, User, AUTH_CODE_TTL_SECS};
+use crate::email::{self, ResendConfig};
 use crate::store::json::{self, escape_str};
 use crate::store::{ChunkStore, StoreError};
 
@@ -14,6 +15,36 @@ const MAX_BODY_BYTES: usize = 768 * 1024;
 const MAX_KDF_SALT_BYTES: usize = 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
 
+pub const DEFAULT_CORS_ORIGINS: &[&str] = &[
+    "https://eileapp.github.io",
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "capacitor://localhost",
+    "http://localhost",
+];
+
+pub fn default_cors_origins() -> Vec<String> {
+    DEFAULT_CORS_ORIGINS.iter().map(|s| s.to_string()).collect()
+}
+
+pub fn parse_cors_origins(raw: Option<&str>) -> Vec<String> {
+    match raw {
+        Some(s) => {
+            let origins: Vec<String> = s
+                .split(',')
+                .map(|part| part.trim().to_string())
+                .filter(|part| !part.is_empty())
+                .collect();
+            if origins.is_empty() {
+                default_cors_origins()
+            } else {
+                origins
+            }
+        }
+        None => default_cors_origins(),
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub blob_store: Arc<Mutex<ChunkStore>>,
@@ -21,6 +52,8 @@ pub struct AppState {
     pub account_store: Arc<Mutex<AccountStore>>,
     pub is_production: bool,
     pub require_paid: bool,
+    pub resend: Option<ResendConfig>,
+    pub cors_origins: Vec<String>,
 }
 
 struct Request {
@@ -35,6 +68,8 @@ struct Response {
     reason: &'static str,
     etag: Option<String>,
     body: Option<String>,
+    cors_origin: Option<String>,
+    is_cors_preflight: bool,
 }
 
 impl Response {
@@ -44,6 +79,8 @@ impl Response {
             reason,
             etag: None,
             body: Some(body),
+            cors_origin: None,
+            is_cors_preflight: false,
         }
     }
 
@@ -53,6 +90,8 @@ impl Response {
             reason,
             etag: Some(etag),
             body: Some(body),
+            cors_origin: None,
+            is_cors_preflight: false,
         }
     }
 
@@ -70,6 +109,19 @@ impl Response {
             reason: "No Content",
             etag: None,
             body: None,
+            cors_origin: None,
+            is_cors_preflight: false,
+        }
+    }
+
+    fn cors_preflight(origin: String) -> Self {
+        Self {
+            status: 204,
+            reason: "No Content",
+            etag: None,
+            body: None,
+            cors_origin: Some(origin),
+            is_cors_preflight: true,
         }
     }
 }
@@ -91,12 +143,38 @@ pub fn serve(listener: TcpListener, state: AppState) -> io::Result<()> {
     Ok(())
 }
 
+fn match_cors_origin(headers: &HashMap<String, String>, allowed: &[String]) -> Option<String> {
+    let origin = headers.get("origin")?.trim();
+    if allowed.iter().any(|a| a == origin) {
+        Some(origin.to_string())
+    } else {
+        None
+    }
+}
+
 pub fn handle_connection(mut stream: TcpStream, state: AppState) -> io::Result<()> {
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
 
     let resp = match read_request(&stream) {
-        Ok(req) => route_request(&req, &state),
+        Ok(req) => {
+            let matched_origin = match_cors_origin(&req.headers, &state.cors_origins);
+            if req.method == "OPTIONS" && req.path.starts_with("/api/v1/") {
+                if let Some(origin) = matched_origin {
+                    Response::cors_preflight(origin)
+                } else if req.headers.contains_key("origin") {
+                    Response::error(403, "Forbidden", "Origin not allowed")
+                } else {
+                    Response::error(405, "Method Not Allowed", "Method not allowed")
+                }
+            } else {
+                let mut r = route_request(&req, &state);
+                if let Some(origin) = matched_origin {
+                    r.cors_origin = Some(origin);
+                }
+                r
+            }
+        }
         Err(ReadError::PayloadTooLarge) => {
             Response::error(413, "Payload Too Large", "Payload too large")
         }
@@ -185,6 +263,18 @@ fn write_response(stream: &mut TcpStream, resp: &Response) -> io::Result<()> {
         "HTTP/1.1 {} {}\r\nCache-Control: no-store\r\nConnection: close\r\n",
         resp.status, resp.reason
     );
+    if let Some(origin) = &resp.cors_origin {
+        out.push_str(&format!("Access-Control-Allow-Origin: {}\r\n", origin));
+        out.push_str("Access-Control-Expose-Headers: ETag\r\n");
+        out.push_str("Vary: Origin\r\n");
+        if resp.is_cors_preflight {
+            out.push_str("Access-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\n");
+            out.push_str(
+                "Access-Control-Allow-Headers: Content-Type, Authorization, If-Match, If-None-Match\r\n",
+            );
+            out.push_str("Access-Control-Max-Age: 86400\r\n");
+        }
+    }
     if let Some(etag) = &resp.etag {
         out.push_str(&format!("ETag: {}\r\n", etag));
     }
@@ -485,6 +575,8 @@ fn handle_get(id: &str, req: &Request, store: &Arc<Mutex<ChunkStore>>) -> Respon
                         reason: "Not Modified",
                         etag: Some(etag),
                         body: None,
+                        cors_origin: None,
+                        is_cors_preflight: false,
                     };
                 }
             }
@@ -581,28 +673,48 @@ fn handle_request_code(req: &Request, state: &AppState) -> Response {
         None => return Response::error(400, "Bad Request", "email must be a string"),
     };
 
-    let mut accounts = match state.account_store.lock() {
-        Ok(g) => g,
-        Err(_) => {
-            return Response::error(500, "Internal Server Error", "Account lock poisoned");
+    let (normalized, code) = {
+        let mut accounts = match state.account_store.lock() {
+            Ok(g) => g,
+            Err(_) => {
+                return Response::error(500, "Internal Server Error", "Account lock poisoned");
+            }
+        };
+        match accounts.request_code(email) {
+            Ok(pair) => pair,
+            Err(e) => return map_account_err(e),
         }
     };
 
-    match accounts.request_code(email) {
-        Ok((_normalized, code)) => {
-            let body = if state.is_production {
-                format!("{{\"ok\":true,\"expires_in\":{}}}", AUTH_CODE_TTL_SECS)
-            } else {
-                format!(
-                    "{{\"ok\":true,\"expires_in\":{},\"dev_code\":\"{}\"}}",
-                    AUTH_CODE_TTL_SECS,
-                    escape_str(&code)
-                )
-            };
-            Response::json(200, "OK", body)
+    if let Some(cfg) = &state.resend {
+        if let Err(err) = email::send_login_code(cfg, &normalized, &code) {
+            eprintln!(
+                "[eile-auth] Failed to send login code email to {}: {}",
+                normalized, err
+            );
+            if let Ok(mut accounts) = state.account_store.lock() {
+                accounts.clear_pending_code(&normalized);
+            }
+            return Response::error(
+                502,
+                "Bad Gateway",
+                "Could not send sign-in email. Please try again.",
+            );
         }
-        Err(e) => map_account_err(e),
+    } else {
+        eprintln!("[eile-auth] Login code for {}: {}", normalized, code);
     }
+
+    let body = if state.is_production {
+        format!("{{\"ok\":true,\"expires_in\":{}}}", AUTH_CODE_TTL_SECS)
+    } else {
+        format!(
+            "{{\"ok\":true,\"expires_in\":{},\"dev_code\":\"{}\"}}",
+            AUTH_CODE_TTL_SECS,
+            escape_str(&code)
+        )
+    };
+    Response::json(200, "OK", body)
 }
 
 fn handle_verify_code(req: &Request, state: &AppState) -> Response {
@@ -827,6 +939,8 @@ fn handle_get_vault(req: &Request, state: &AppState) -> Response {
                         reason: "Not Modified",
                         etag: Some(etag),
                         body: None,
+                        cors_origin: None,
+                        is_cors_preflight: false,
                     };
                 }
             }
@@ -953,6 +1067,8 @@ mod tests {
             account_store,
             is_production,
             require_paid,
+            resend: None,
+            cors_origins: default_cors_origins(),
         };
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -1144,7 +1260,7 @@ mod tests {
 
     #[test]
     fn auth_flow_logout_and_attempt_limit() {
-        let (addr, _state, dir) = start_test_server("auth", false, false);
+        let (addr, state, dir) = start_test_server("auth", false, false);
 
         // Invalid email -> 400
         let (status, _, _) = send_http(
@@ -1195,7 +1311,21 @@ mod tests {
         );
         assert_eq!(status, 429);
 
-        // Request a new code and verify successfully
+        // Requesting another code within the 30s cooldown -> 429
+        let (status, _, _) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/request-code",
+            &[],
+            Some(r#"{"email":"alice@example.com"}"#),
+        );
+        assert_eq!(status, 429);
+
+        // Advance past cooldown, then request a new code and verify successfully
+        {
+            let mut accounts = state.account_store.lock().unwrap();
+            accounts.backdate_code_sent_at("alice@example.com", crate::accounts::AUTH_CODE_COOLDOWN_SECS);
+        }
         let (status, _, body) = send_http(
             addr,
             "POST",
@@ -1480,6 +1610,7 @@ mod tests {
         // Request via store directly to get a code for login, then downgrade user to "free"
         let code = {
             let mut accounts = state.account_store.lock().unwrap();
+            accounts.backdate_code_sent_at("free@example.com", crate::accounts::AUTH_CODE_COOLDOWN_SECS);
             accounts.request_code("free@example.com").unwrap().1
         };
         let (status, _, body) = send_http(
@@ -1518,6 +1649,97 @@ mod tests {
             Some(r#"{"ciphertext":"Y3Qx","iv":"aXYx","kdf_salt":"c2FsdDE="}"#),
         );
         assert_eq!(status, 402);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cors_preflight_and_response_headers() {
+        let (addr, _state, dir) = start_test_server("cors", false, false);
+
+        // Allowed origin: OPTIONS preflight -> 204 with all CORS headers
+        let (status, headers, body) = send_http(
+            addr,
+            "OPTIONS",
+            "/api/v1/auth/request-code",
+            &[("Origin", "https://eileapp.github.io")],
+            None,
+        );
+        assert_eq!(status, 204);
+        assert!(body.is_empty());
+        assert_eq!(
+            headers.get("access-control-allow-origin").map(String::as_str),
+            Some("https://eileapp.github.io")
+        );
+        assert_eq!(
+            headers.get("access-control-allow-methods").map(String::as_str),
+            Some("GET, POST, PUT, DELETE, OPTIONS")
+        );
+        assert_eq!(
+            headers.get("access-control-allow-headers").map(String::as_str),
+            Some("Content-Type, Authorization, If-Match, If-None-Match")
+        );
+        assert_eq!(
+            headers.get("access-control-expose-headers").map(String::as_str),
+            Some("ETag")
+        );
+        assert_eq!(
+            headers.get("access-control-max-age").map(String::as_str),
+            Some("86400")
+        );
+        assert_eq!(headers.get("vary").map(String::as_str), Some("Origin"));
+
+        // Disallowed origin: OPTIONS preflight -> 403 and no Allow-Origin header
+        let (status, headers, _) = send_http(
+            addr,
+            "OPTIONS",
+            "/api/v1/vault",
+            &[("Origin", "https://evil.example")],
+            None,
+        );
+        assert_eq!(status, 403);
+        assert!(headers.get("access-control-allow-origin").is_none());
+
+        // Allowed origin: normal GET -> includes Allow-Origin, Expose-Headers, Vary
+        let (status, headers, body) = send_http(
+            addr,
+            "GET",
+            "/api/v1/blobs/health",
+            &[("Origin", "https://eileapp.github.io")],
+            None,
+        );
+        assert_eq!(status, 200);
+        assert_eq!(body, "{\"ok\":true}");
+        assert_eq!(
+            headers.get("access-control-allow-origin").map(String::as_str),
+            Some("https://eileapp.github.io")
+        );
+        assert_eq!(
+            headers.get("access-control-expose-headers").map(String::as_str),
+            Some("ETag")
+        );
+        assert_eq!(headers.get("vary").map(String::as_str), Some("Origin"));
+        assert!(headers.get("access-control-allow-methods").is_none());
+
+        // Disallowed origin: normal GET -> 200 without CORS headers
+        let (status, headers, _) = send_http(
+            addr,
+            "GET",
+            "/api/v1/blobs/health",
+            &[("Origin", "https://evil.example")],
+            None,
+        );
+        assert_eq!(status, 200);
+        assert!(headers.get("access-control-allow-origin").is_none());
+        assert!(headers.get("access-control-expose-headers").is_none());
+
+        // parse_cors_origins helper
+        assert_eq!(parse_cors_origins(None), default_cors_origins());
+        assert_eq!(parse_cors_origins(Some("  ,  ")), default_cors_origins());
+        assert_eq!(
+            parse_cors_origins(Some(" https://a.example , https://b.example ")),
+            vec!["https://a.example".to_string(), "https://b.example".to_string()]
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
