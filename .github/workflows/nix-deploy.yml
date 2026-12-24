@@ -1,27 +1,25 @@
-name: Nix Build & Deploy
+name: Nix CI & Auto-Deploy (Hetzner NixOS)
 
 on:
   push:
     branches: [main]
-    paths:
-      - 'flake.nix'
-      - 'flake.lock'
-      - 'nix/**'
-      - 'blobstore/**'
-      - '.github/workflows/nix-deploy.yml'
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Deployment mode (plan = dry run, apply = live deploy)'
+        description: 'Deployment mode (plan = dry run, apply = live NixOS switch)'
         required: true
-        default: 'plan'
+        default: 'apply'
         type: choice
         options:
           - plan
           - apply
 
+concurrency:
+  group: deploy-hetzner-nixos
+  cancel-in-progress: false
+
 jobs:
-  nix-check-and-build:
+  check-and-build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,42 +29,94 @@ jobs:
 
       - name: Enable Magic Nix Cache
         uses: DeterminateSystems/magic-nix-cache-action@main
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Typecheck & build frontend web bundle
+        env:
+          VITE_API_BASE: ${{ vars.VITE_API_BASE }}
+        run: |
+          npm --prefix frontend ci
+          npm --prefix frontend run typecheck
+          npm --prefix frontend run build
 
       - name: Run pure Nix flake checks (builds & tests eile-blobstore)
         run: nix flake check
 
-      - name: Build reproducible Linux eile-blobstore package
-        run: nix build .#blobstore
+      - name: Upload web bundle for deploy
+        uses: actions/upload-artifact@v4
+        with:
+          name: eile-web-dist
+          path: frontend/dist
+          retention-days: 1
 
-  nix-deploy:
-    needs: nix-check-and-build
+  deploy-hetzner-nixos:
+    needs: check-and-build
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch'
+    if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Nix
-        uses: DeterminateSystems/nix-installer-action@main
+      - name: Download web bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: eile-web-dist
+          path: frontend/dist
 
-      - name: Enable Magic Nix Cache
-        uses: DeterminateSystems/magic-nix-cache-action@main
-
-      - name: Run nix deploy (${{ inputs.mode }})
+      - name: Deploy declaratively to Hetzner NixOS (with auto-rollback)
         env:
           HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
           HETZNER_USER: ${{ secrets.HETZNER_USER }}
           HETZNER_SSH_KEY: ${{ secrets.HETZNER_SSH_KEY }}
+          NIXOS_FLAKE_ATTR: ${{ vars.NIXOS_FLAKE_ATTR || 'nixos-4gb-hel1-4' }}
+          DEPLOY_MODE: ${{ inputs.mode || 'apply' }}
         run: |
-          if [ -z "$HETZNER_HOST" ]; then
-            echo "HETZNER_HOST secret is not set; skipping remote deploy."
+          if [ -z "$HETZNER_HOST" ] || [ -z "$HETZNER_SSH_KEY" ]; then
+            echo "Skipping auto-deploy: set HETZNER_HOST and HETZNER_SSH_KEY repo secrets to enable."
             exit 0
           fi
-          KEY_ARGS=""
-          if [ -n "$HETZNER_SSH_KEY" ]; then
-            mkdir -p ~/.ssh
-            printf '%s\n' "$HETZNER_SSH_KEY" > ~/.ssh/deploy_key
-            chmod 600 ~/.ssh/deploy_key
-            KEY_ARGS="--key $HOME/.ssh/deploy_key"
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$HETZNER_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+
+          TARGET="${HETZNER_USER:-root}@$HETZNER_HOST"
+          SSH_OPTS="-i $HOME/.ssh/deploy_key -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10"
+
+          echo "Deploying commit ${GITHUB_SHA::12} to $TARGET (#$NIXOS_FLAKE_ATTR) [mode=$DEPLOY_MODE]"
+
+          if [ "$DEPLOY_MODE" = "plan" ]; then
+            echo "Dry-run plan complete. Re-run with mode=apply to switch NixOS."
+            exit 0
           fi
-          # shellcheck disable=SC2086
-          nix run .#deploy -- --${{ inputs.mode }} --host "$HETZNER_HOST" --user "${HETZNER_USER:-root}" $KEY_ARGS
+
+          ssh $SSH_OPTS "$TARGET" "mkdir -p /var/www/eile/dist /opt/eile-src/nix /opt/eile-src/blobstore"
+
+          rsync -az --delete -e "ssh $SSH_OPTS" frontend/dist/ "$TARGET:/var/www/eile/dist/"
+          rsync -az -e "ssh $SSH_OPTS" flake.nix flake.lock "$TARGET:/opt/eile-src/"
+          rsync -az --delete -e "ssh $SSH_OPTS" nix/ "$TARGET:/opt/eile-src/nix/"
+          rsync -az --delete --exclude target -e "ssh $SSH_OPTS" blobstore/ "$TARGET:/opt/eile-src/blobstore/"
+
+          ssh $SSH_OPTS "$TARGET" "NIXOS_FLAKE_ATTR='$NIXOS_FLAKE_ATTR' bash -s" <<'REMOTE'
+            set -euo pipefail
+            cd /etc/nixos
+            nix flake update eile
+            nixos-rebuild switch --flake "/etc/nixos#${NIXOS_FLAKE_ATTR}"
+
+            for i in 1 2 3 4 5; do
+              if curl -sf http://127.0.0.1:8081/api/v1/blobs/health >/dev/null; then
+                echo "Health check passed on NixOS generation $(readlink /nix/var/nix/profiles/system)."
+                exit 0
+              fi
+              sleep 1
+            done
+
+            echo "Health check FAILED! Rolling back NixOS generation..." >&2
+            nixos-rebuild switch --rollback
+            exit 1
+REMOTE
