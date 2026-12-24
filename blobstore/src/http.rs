@@ -5,12 +5,23 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+use crate::accounts::{AccountError, AccountStore, User, AUTH_CODE_TTL_SECS};
 use crate::store::json::{self, escape_str};
 use crate::store::{ChunkStore, StoreError};
 
 const MAX_HEADER_BYTES: usize = 16 * 1024;
-const MAX_BODY_BYTES: usize = 512 * 1024;
+const MAX_BODY_BYTES: usize = 768 * 1024;
+const MAX_KDF_SALT_BYTES: usize = 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Clone)]
+pub struct AppState {
+    pub blob_store: Arc<Mutex<ChunkStore>>,
+    pub vault_store: Arc<Mutex<ChunkStore>>,
+    pub account_store: Arc<Mutex<AccountStore>>,
+    pub is_production: bool,
+    pub require_paid: bool,
+}
 
 struct Request {
     method: String,
@@ -63,13 +74,13 @@ impl Response {
     }
 }
 
-pub fn serve(listener: TcpListener, store: Arc<Mutex<ChunkStore>>) -> io::Result<()> {
+pub fn serve(listener: TcpListener, state: AppState) -> io::Result<()> {
     for incoming in listener.incoming() {
         match incoming {
             Ok(stream) => {
-                let store = Arc::clone(&store);
+                let state = state.clone();
                 thread::spawn(move || {
-                    let _ = handle_connection(stream, store);
+                    let _ = handle_connection(stream, state);
                 });
             }
             Err(err) => {
@@ -80,12 +91,12 @@ pub fn serve(listener: TcpListener, store: Arc<Mutex<ChunkStore>>) -> io::Result
     Ok(())
 }
 
-pub fn handle_connection(mut stream: TcpStream, store: Arc<Mutex<ChunkStore>>) -> io::Result<()> {
+pub fn handle_connection(mut stream: TcpStream, state: AppState) -> io::Result<()> {
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
 
     let resp = match read_request(&stream) {
-        Ok(req) => route_request(&req, &store),
+        Ok(req) => route_request(&req, &state),
         Err(ReadError::PayloadTooLarge) => {
             Response::error(413, "Payload Too Large", "Payload too large")
         }
@@ -113,7 +124,10 @@ fn read_request(stream: &TcpStream) -> Result<Request, ReadError> {
         return Err(ReadError::BadRequest("Request line too long"));
     }
 
-    let parts: Vec<&str> = request_line.trim_end_matches(&['\r', '\n'][..]).split_whitespace().collect();
+    let parts: Vec<&str> = request_line
+        .trim_end_matches(&['\r', '\n'][..])
+        .split_whitespace()
+        .collect();
     if parts.len() != 3 || !parts[2].starts_with("HTTP/1.") {
         return Err(ReadError::BadRequest("Malformed HTTP request line"));
     }
@@ -190,7 +204,9 @@ fn write_response(stream: &mut TcpStream, resp: &Response) -> io::Result<()> {
 
 fn parse_bearer_token(headers: &HashMap<String, String>) -> Option<&str> {
     let val = headers.get("authorization")?;
-    let token = val.strip_prefix("Bearer ").or_else(|| val.strip_prefix("bearer "))?;
+    let token = val
+        .strip_prefix("Bearer ")
+        .or_else(|| val.strip_prefix("bearer "))?;
     let token = token.trim();
     if token.is_empty() {
         None
@@ -220,6 +236,21 @@ fn parse_if_match(headers: &HashMap<String, String>) -> Result<u64, Response> {
         .map_err(|_| Response::error(412, "Precondition Failed", "Revision mismatch"))
 }
 
+fn parse_json_object(body: &[u8]) -> Result<std::collections::BTreeMap<String, json::Value>, Response> {
+    let text = std::str::from_utf8(body)
+        .map_err(|_| Response::error(400, "Bad Request", "Request body must be valid UTF-8"))?;
+    let val = json::parse(text)
+        .map_err(|_| Response::error(400, "Bad Request", "Invalid JSON body"))?;
+    match val {
+        json::Value::Object(map) => Ok(map),
+        _ => Err(Response::error(
+            400,
+            "Bad Request",
+            "JSON body must be an object",
+        )),
+    }
+}
+
 struct BlobInput {
     ciphertext: String,
     iv: String,
@@ -227,13 +258,7 @@ struct BlobInput {
 }
 
 fn parse_blob_input(body: &[u8]) -> Result<BlobInput, Response> {
-    let text = std::str::from_utf8(body)
-        .map_err(|_| Response::error(400, "Bad Request", "Request body must be valid UTF-8"))?;
-    let val = json::parse(text)
-        .map_err(|_| Response::error(400, "Bad Request", "Invalid JSON body"))?;
-    let obj = val
-        .as_object()
-        .ok_or_else(|| Response::error(400, "Bad Request", "JSON body must be an object"))?;
+    let obj = parse_json_object(body)?;
 
     let ciphertext = obj
         .get("ciphertext")
@@ -269,12 +294,51 @@ fn parse_blob_input(body: &[u8]) -> Result<BlobInput, Response> {
     })
 }
 
+struct VaultInput {
+    ciphertext: String,
+    iv: String,
+    kdf_salt: String,
+}
+
+fn parse_vault_input(body: &[u8]) -> Result<VaultInput, Response> {
+    let obj = parse_json_object(body)?;
+
+    let ciphertext = obj
+        .get("ciphertext")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| {
+            Response::error(400, "Bad Request", "ciphertext must be a non-empty string")
+        })?
+        .to_string();
+    let iv = obj
+        .get("iv")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| Response::error(400, "Bad Request", "iv must be a non-empty string"))?
+        .to_string();
+    let kdf_salt = obj
+        .get("kdf_salt")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty() && s.len() <= MAX_KDF_SALT_BYTES)
+        .ok_or_else(|| {
+            Response::error(400, "Bad Request", "kdf_salt must be a non-empty string")
+        })?
+        .to_string();
+
+    Ok(VaultInput {
+        ciphertext,
+        iv,
+        kdf_salt,
+    })
+}
+
 fn map_store_err(err: StoreError) -> Response {
     match err {
         StoreError::InvalidId => Response::error(400, "Bad Request", "Invalid blob id"),
         StoreError::BadRequest(msg) => Response::error(400, "Bad Request", msg),
         StoreError::PayloadTooLarge => {
-            Response::error(413, "Payload Too Large", "Payload exceeds 256 KB limit")
+            Response::error(413, "Payload Too Large", "Payload exceeds 512 KB limit")
         }
         StoreError::NotFound => Response::error(404, "Not Found", "Not found"),
         StoreError::Forbidden => Response::error(403, "Forbidden", "Invalid write token"),
@@ -288,7 +352,29 @@ fn map_store_err(err: StoreError) -> Response {
     }
 }
 
-fn route_request(req: &Request, store: &Arc<Mutex<ChunkStore>>) -> Response {
+fn map_account_err(err: AccountError) -> Response {
+    match err {
+        AccountError::BadRequest(msg) => Response::error(400, "Bad Request", msg),
+        AccountError::Unauthorized(msg) => Response::error(401, "Unauthorized", msg),
+        AccountError::TooManyRequests(msg) => Response::error(429, "Too Many Requests", msg),
+        AccountError::Io(err) => {
+            eprintln!("account storage error: {}", err);
+            Response::error(500, "Internal Server Error", "Internal storage error")
+        }
+    }
+}
+
+fn format_user_json(user: &User) -> String {
+    format!(
+        "{{\"id\":\"{}\",\"email\":\"{}\",\"plan\":\"{}\"}}",
+        escape_str(&user.id),
+        escape_str(&user.email),
+        escape_str(&user.plan)
+    )
+}
+
+fn route_request(req: &Request, state: &AppState) -> Response {
+    // Public Partner blob endpoints (isolated from user vaults).
     if req.path == "/api/v1/blobs/health" {
         return match req.method.as_str() {
             "GET" => Response::json(200, "OK", "{\"ok\":true}".to_string()),
@@ -298,7 +384,7 @@ fn route_request(req: &Request, store: &Arc<Mutex<ChunkStore>>) -> Response {
 
     if req.path == "/api/v1/blobs" {
         return match req.method.as_str() {
-            "POST" => handle_create(req, store),
+            "POST" => handle_create(req, &state.blob_store),
             _ => Response::error(405, "Method Not Allowed", "Method not allowed"),
         };
     }
@@ -308,14 +394,42 @@ fn route_request(req: &Request, store: &Arc<Mutex<ChunkStore>>) -> Response {
             return Response::error(404, "Not Found", "Not found");
         }
         return match req.method.as_str() {
-            "GET" => handle_get(id, req, store),
-            "PUT" => handle_put(id, req, store),
-            "DELETE" => handle_delete(id, req, store),
+            "GET" => handle_get(id, req, &state.blob_store),
+            "PUT" => handle_put(id, req, &state.blob_store),
+            "DELETE" => handle_delete(id, req, &state.blob_store),
             _ => Response::error(405, "Method Not Allowed", "Method not allowed"),
         };
     }
 
-    Response::error(404, "Not Found", "Not found")
+    // Account & auth endpoints.
+    match req.path.as_str() {
+        "/api/v1/auth/request-code" => match req.method.as_str() {
+            "POST" => handle_request_code(req, state),
+            _ => Response::error(405, "Method Not Allowed", "Method not allowed"),
+        },
+        "/api/v1/auth/verify-code" => match req.method.as_str() {
+            "POST" => handle_verify_code(req, state),
+            _ => Response::error(405, "Method Not Allowed", "Method not allowed"),
+        },
+        "/api/v1/auth/me" => match req.method.as_str() {
+            "GET" => handle_auth_me(req, state),
+            _ => Response::error(405, "Method Not Allowed", "Method not allowed"),
+        },
+        "/api/v1/auth/logout" => match req.method.as_str() {
+            "POST" => handle_logout(req, state),
+            _ => Response::error(405, "Method Not Allowed", "Method not allowed"),
+        },
+        "/api/v1/account" => match req.method.as_str() {
+            "DELETE" => handle_delete_account(req, state),
+            _ => Response::error(405, "Method Not Allowed", "Method not allowed"),
+        },
+        "/api/v1/vault" => match req.method.as_str() {
+            "GET" => handle_get_vault(req, state),
+            "PUT" => handle_put_vault(req, state),
+            _ => Response::error(405, "Method Not Allowed", "Method not allowed"),
+        },
+        _ => Response::error(404, "Not Found", "Not found"),
+    }
 }
 
 fn handle_create(req: &Request, store: &Arc<Mutex<ChunkStore>>) -> Response {
@@ -359,7 +473,12 @@ fn handle_get(id: &str, req: &Request, store: &Arc<Mutex<ChunkStore>>) -> Respon
         Ok(b) => {
             let etag = format!("\"{}\"", b.revision);
             if let Some(inm) = req.headers.get("if-none-match") {
-                let client_rev = inm.trim().strip_prefix("W/").unwrap_or(inm.trim()).trim_matches('"').trim();
+                let client_rev = inm
+                    .trim()
+                    .strip_prefix("W/")
+                    .unwrap_or(inm.trim())
+                    .trim_matches('"')
+                    .trim();
                 if client_rev == b.revision.to_string() {
                     return Response {
                         status: 304,
@@ -452,12 +571,397 @@ fn handle_delete(id: &str, req: &Request, store: &Arc<Mutex<ChunkStore>>) -> Res
     }
 }
 
+fn handle_request_code(req: &Request, state: &AppState) -> Response {
+    let obj = match parse_json_object(&req.body) {
+        Ok(o) => o,
+        Err(resp) => return resp,
+    };
+    let email = match obj.get("email").and_then(|v| v.as_str()) {
+        Some(e) => e,
+        None => return Response::error(400, "Bad Request", "email must be a string"),
+    };
+
+    let mut accounts = match state.account_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Account lock poisoned");
+        }
+    };
+
+    match accounts.request_code(email) {
+        Ok((_normalized, code)) => {
+            let body = if state.is_production {
+                format!("{{\"ok\":true,\"expires_in\":{}}}", AUTH_CODE_TTL_SECS)
+            } else {
+                format!(
+                    "{{\"ok\":true,\"expires_in\":{},\"dev_code\":\"{}\"}}",
+                    AUTH_CODE_TTL_SECS,
+                    escape_str(&code)
+                )
+            };
+            Response::json(200, "OK", body)
+        }
+        Err(e) => map_account_err(e),
+    }
+}
+
+fn handle_verify_code(req: &Request, state: &AppState) -> Response {
+    let obj = match parse_json_object(&req.body) {
+        Ok(o) => o,
+        Err(resp) => return resp,
+    };
+    let email = match obj.get("email").and_then(|v| v.as_str()) {
+        Some(e) => e,
+        None => return Response::error(400, "Bad Request", "email must be a string"),
+    };
+    let code = match obj.get("code").and_then(|v| v.as_str()) {
+        Some(c) => c,
+        None => return Response::error(400, "Bad Request", "code must be a string"),
+    };
+    let device_label = match obj.get("device_label") {
+        None | Some(json::Value::Null) => None,
+        Some(v) => match v.as_str() {
+            Some(s) => Some(s),
+            None => {
+                return Response::error(400, "Bad Request", "device_label must be a string");
+            }
+        },
+    };
+
+    let mut accounts = match state.account_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Account lock poisoned");
+        }
+    };
+
+    let (session_token, user) = match accounts.verify_code(email, code, device_label) {
+        Ok(res) => res,
+        Err(e) => return map_account_err(e),
+    };
+
+    let mut vaults = match state.vault_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Vault lock poisoned");
+        }
+    };
+
+    let (has_vault, vault_revision) = match &user.vault_blob_id {
+        Some(blob_id) => match vaults.get_revision(blob_id) {
+            Some(rev) => (true, rev),
+            None => (false, 0),
+        },
+        None => (false, 0),
+    };
+
+    let body = format!(
+        "{{\"session_token\":\"{}\",\"user\":{},\"has_vault\":{},\"vault_revision\":{}}}",
+        escape_str(&session_token),
+        format_user_json(&user),
+        has_vault,
+        vault_revision
+    );
+    Response::json(200, "OK", body)
+}
+
+fn handle_auth_me(req: &Request, state: &AppState) -> Response {
+    let token = match parse_bearer_token(&req.headers) {
+        Some(t) => t,
+        None => return Response::error(401, "Unauthorized", "Missing authorization"),
+    };
+
+    let mut accounts = match state.account_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Account lock poisoned");
+        }
+    };
+
+    let user = match accounts.authenticate(token) {
+        Ok(u) => u,
+        Err(e) => return map_account_err(e),
+    };
+    let devices = accounts.list_devices(&user.id);
+
+    let mut vaults = match state.vault_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Vault lock poisoned");
+        }
+    };
+
+    let (has_vault, vault_revision) = match &user.vault_blob_id {
+        Some(blob_id) => match vaults.get_revision(blob_id) {
+            Some(rev) => (true, rev),
+            None => (false, 0),
+        },
+        None => (false, 0),
+    };
+
+    let mut devices_json = String::from("[");
+    for (i, d) in devices.iter().enumerate() {
+        if i > 0 {
+            devices_json.push(',');
+        }
+        devices_json.push_str(&format!(
+            "{{\"id\":\"{}\",\"device_label\":\"{}\",\"created_at\":{}}}",
+            escape_str(&d.id),
+            escape_str(&d.device_label),
+            d.created_at
+        ));
+    }
+    devices_json.push(']');
+
+    let body = format!(
+        "{{\"user\":{},\"has_vault\":{},\"vault_revision\":{},\"devices\":{}}}",
+        format_user_json(&user),
+        has_vault,
+        vault_revision,
+        devices_json
+    );
+    Response::json(200, "OK", body)
+}
+
+fn handle_logout(req: &Request, state: &AppState) -> Response {
+    let token = match parse_bearer_token(&req.headers) {
+        Some(t) => t,
+        None => return Response::error(401, "Unauthorized", "Missing authorization"),
+    };
+
+    let mut accounts = match state.account_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Account lock poisoned");
+        }
+    };
+
+    match accounts.logout(token) {
+        Ok(()) => Response::no_content(),
+        Err(e) => map_account_err(e),
+    }
+}
+
+fn handle_delete_account(req: &Request, state: &AppState) -> Response {
+    let token = match parse_bearer_token(&req.headers) {
+        Some(t) => t,
+        None => return Response::error(401, "Unauthorized", "Missing authorization"),
+    };
+
+    let mut accounts = match state.account_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Account lock poisoned");
+        }
+    };
+
+    let user = match accounts.authenticate(token) {
+        Ok(u) => u,
+        Err(e) => return map_account_err(e),
+    };
+
+    let vault_blob_id = match accounts.delete_user(&user.id) {
+        Ok(id) => id,
+        Err(e) => return map_account_err(e),
+    };
+
+    if let Some(blob_id) = vault_blob_id {
+        let mut vaults = match state.vault_store.lock() {
+            Ok(g) => g,
+            Err(_) => {
+                return Response::error(500, "Internal Server Error", "Vault lock poisoned");
+            }
+        };
+        if let Err(e) = vaults.delete_internal(&blob_id) {
+            if !matches!(e, StoreError::NotFound) {
+                return map_store_err(e);
+            }
+        }
+    }
+
+    Response::no_content()
+}
+
+fn handle_get_vault(req: &Request, state: &AppState) -> Response {
+    let token = match parse_bearer_token(&req.headers) {
+        Some(t) => t,
+        None => return Response::error(401, "Unauthorized", "Missing authorization"),
+    };
+
+    let mut accounts = match state.account_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Account lock poisoned");
+        }
+    };
+
+    let user = match accounts.authenticate(token) {
+        Ok(u) => u,
+        Err(e) => return map_account_err(e),
+    };
+
+    let Some(blob_id) = user.vault_blob_id.as_deref() else {
+        return Response::error(404, "Not Found", "Vault not initialized");
+    };
+
+    let mut vaults = match state.vault_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Vault lock poisoned");
+        }
+    };
+
+    match vaults.get(blob_id) {
+        Ok(b) => {
+            let etag = format!("\"{}\"", b.revision);
+            if let Some(inm) = req.headers.get("if-none-match") {
+                let client_rev = inm
+                    .trim()
+                    .strip_prefix("W/")
+                    .unwrap_or(inm.trim())
+                    .trim_matches('"')
+                    .trim();
+                if client_rev == b.revision.to_string() {
+                    return Response {
+                        status: 304,
+                        reason: "Not Modified",
+                        etag: Some(etag),
+                        body: None,
+                    };
+                }
+            }
+            let kdf_salt = user.kdf_salt.as_deref().unwrap_or("");
+            let body = format!(
+                "{{\"ciphertext\":\"{}\",\"iv\":\"{}\",\"kdf_salt\":\"{}\",\"revision\":{},\"updated_at\":{}}}",
+                escape_str(&b.ciphertext),
+                escape_str(&b.iv),
+                escape_str(kdf_salt),
+                b.revision,
+                b.updated_at
+            );
+            Response::json_with_etag(200, "OK", etag, body)
+        }
+        Err(e) => map_store_err(e),
+    }
+}
+
+fn handle_put_vault(req: &Request, state: &AppState) -> Response {
+    let token = match parse_bearer_token(&req.headers) {
+        Some(t) => t,
+        None => return Response::error(401, "Unauthorized", "Missing authorization"),
+    };
+
+    let expected_revision = match parse_if_match(&req.headers) {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
+
+    let input = match parse_vault_input(&req.body) {
+        Ok(i) => i,
+        Err(resp) => return resp,
+    };
+
+    let mut accounts = match state.account_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Account lock poisoned");
+        }
+    };
+
+    let user = match accounts.authenticate(token) {
+        Ok(u) => u,
+        Err(e) => return map_account_err(e),
+    };
+
+    if state.require_paid && user.plan == "free" {
+        return Response::error(402, "Payment Required", "Active subscription required");
+    }
+
+    let mut vaults = match state.vault_store.lock() {
+        Ok(g) => g,
+        Err(_) => {
+            return Response::error(500, "Internal Server Error", "Vault lock poisoned");
+        }
+    };
+
+    match user.vault_blob_id.as_deref() {
+        None => {
+            if expected_revision != 0 {
+                return Response::error(412, "Precondition Failed", "Revision mismatch");
+            }
+            let created = match vaults.create(&input.ciphertext, &input.iv, Some(0)) {
+                Ok(c) => c,
+                Err(e) => return map_store_err(e),
+            };
+            if let Err(e) = accounts.set_user_vault(&user.id, created.id, input.kdf_salt) {
+                return map_account_err(e);
+            }
+            let body = format!(
+                "{{\"revision\":{},\"updated_at\":{}}}",
+                created.revision, created.updated_at
+            );
+            Response::json_with_etag(200, "OK", format!("\"{}\"", created.revision), body)
+        }
+        Some(blob_id) => {
+            let updated = match vaults.update_internal(
+                blob_id,
+                expected_revision,
+                &input.ciphertext,
+                &input.iv,
+                Some(0),
+            ) {
+                Ok(u) => u,
+                Err(e) => return map_store_err(e),
+            };
+            if let Err(e) = accounts.set_user_kdf_salt(&user.id, input.kdf_salt) {
+                return map_account_err(e);
+            }
+            let body = format!(
+                "{{\"revision\":{},\"updated_at\":{}}}",
+                updated.revision, updated.updated_at
+            );
+            Response::json_with_etag(200, "OK", format!("\"{}\"", updated.revision), body)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::sha256::generate_id;
     use std::fs;
     use std::net::SocketAddr;
+    use std::path::PathBuf;
+
+    fn start_test_server(
+        label: &str,
+        is_production: bool,
+        require_paid: bool,
+    ) -> (SocketAddr, AppState, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "eile-blobstore-http-{}-{}-{}",
+            label,
+            std::process::id(),
+            generate_id().unwrap()
+        ));
+        let blob_store = Arc::new(Mutex::new(ChunkStore::open(&dir).unwrap()));
+        let vault_store = Arc::new(Mutex::new(ChunkStore::open(dir.join("vaults")).unwrap()));
+        let account_store = Arc::new(Mutex::new(AccountStore::open(&dir).unwrap()));
+        let state = AppState {
+            blob_store,
+            vault_store,
+            account_store,
+            is_production,
+            require_paid,
+        };
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server_state = state.clone();
+        thread::spawn(move || {
+            let _ = serve(listener, server_state);
+        });
+        (addr, state, dir)
+    }
 
     fn send_http(
         addr: SocketAddr,
@@ -502,19 +1006,7 @@ mod tests {
 
     #[test]
     fn end_to_end_http_flow() {
-        let dir = std::env::temp_dir().join(format!(
-            "eile-blobstore-http-{}-{}",
-            std::process::id(),
-            generate_id().unwrap()
-        ));
-        let store = Arc::new(Mutex::new(ChunkStore::open(&dir).unwrap()));
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-
-        let server_store = Arc::clone(&store);
-        thread::spawn(move || {
-            let _ = serve(listener, server_store);
-        });
+        let (addr, _state, dir) = start_test_server("blobs", false, false);
 
         // 1. Health check
         let (status, headers, body) = send_http(addr, "GET", "/api/v1/blobs/health", &[], None);
@@ -612,8 +1104,14 @@ mod tests {
         assert_eq!(status, 200);
         assert_eq!(headers.get("etag").map(String::as_str), Some("\"2\""));
         let updated = json::parse(&body).unwrap();
-        assert_eq!(updated.as_object().unwrap().get("revision").unwrap().as_u64(), Some(2));
-        assert_eq!(updated.as_object().unwrap().get("expires_at").unwrap().as_u64(), Some(0));
+        assert_eq!(
+            updated.as_object().unwrap().get("revision").unwrap().as_u64(),
+            Some(2)
+        );
+        assert_eq!(
+            updated.as_object().unwrap().get("expires_at").unwrap().as_u64(),
+            Some(0)
+        );
 
         // 9. DELETE wrong token -> 403
         let (status, _, _) = send_http(
@@ -640,6 +1138,386 @@ mod tests {
         let (status, _, body) = send_http(addr, "GET", &blob_path, &[], None);
         assert_eq!(status, 404);
         assert_eq!(body, "{\"error\":\"Not found\"}");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn auth_flow_logout_and_attempt_limit() {
+        let (addr, _state, dir) = start_test_server("auth", false, false);
+
+        // Invalid email -> 400
+        let (status, _, _) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/request-code",
+            &[],
+            Some(r#"{"email":"not-an-email"}"#),
+        );
+        assert_eq!(status, 400);
+
+        // Request code -> 200 with dev_code
+        let (status, _, body) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/request-code",
+            &[],
+            Some(r#"{"email":"  Alice@Example.COM "}"#),
+        );
+        assert_eq!(status, 200);
+        let parsed = json::parse(&body).unwrap();
+        let obj = parsed.as_object().unwrap();
+        assert_eq!(obj.get("ok").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(obj.get("expires_in").and_then(|v| v.as_u64()), Some(600));
+        let code = obj.get("dev_code").unwrap().as_str().unwrap().to_string();
+        assert_eq!(code.len(), 6);
+
+        // Wrong code 5 times -> 401, then 6th attempt even with right code -> 429
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+        let wrong_body = format!(r#"{{"email":"alice@example.com","code":"{}"}}"#, wrong);
+        for _ in 0..5 {
+            let (status, _, _) = send_http(
+                addr,
+                "POST",
+                "/api/v1/auth/verify-code",
+                &[],
+                Some(&wrong_body),
+            );
+            assert_eq!(status, 401);
+        }
+        let right_body = format!(r#"{{"email":"alice@example.com","code":"{}"}}"#, code);
+        let (status, _, _) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/verify-code",
+            &[],
+            Some(&right_body),
+        );
+        assert_eq!(status, 429);
+
+        // Request a new code and verify successfully
+        let (status, _, body) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/request-code",
+            &[],
+            Some(r#"{"email":"alice@example.com"}"#),
+        );
+        assert_eq!(status, 200);
+        let code2 = json::parse(&body)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .get("dev_code")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        let verify_body = format!(
+            r#"{{"email":"alice@example.com","code":"{}","device_label":"iPhone 15"}}"#,
+            code2
+        );
+        let (status, _, body) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/verify-code",
+            &[],
+            Some(&verify_body),
+        );
+        assert_eq!(status, 200);
+        let v = json::parse(&body).unwrap();
+        let vobj = v.as_object().unwrap();
+        let token = vobj.get("session_token").unwrap().as_str().unwrap().to_string();
+        assert_eq!(vobj.get("has_vault").and_then(|v| v.as_bool()), Some(false));
+        assert_eq!(vobj.get("vault_revision").and_then(|v| v.as_u64()), Some(0));
+        let uobj = vobj.get("user").unwrap().as_object().unwrap();
+        assert_eq!(uobj.get("email").and_then(|v| v.as_str()), Some("alice@example.com"));
+        assert_eq!(uobj.get("plan").and_then(|v| v.as_str()), Some("beta"));
+
+        let auth = format!("Bearer {}", token);
+
+        // GET /api/v1/auth/me
+        let (status, _, body) = send_http(
+            addr,
+            "GET",
+            "/api/v1/auth/me",
+            &[("Authorization", &auth)],
+            None,
+        );
+        assert_eq!(status, 200);
+        let me = json::parse(&body).unwrap();
+        let me_obj = me.as_object().unwrap();
+        assert_eq!(me_obj.get("has_vault").and_then(|v| v.as_bool()), Some(false));
+        let devices = me_obj.get("devices").unwrap().as_array().unwrap();
+        assert_eq!(devices.len(), 1);
+        assert_eq!(
+            devices[0].as_object().unwrap().get("device_label").and_then(|v| v.as_str()),
+            Some("iPhone 15")
+        );
+
+        // POST /api/v1/auth/logout -> 204
+        let (status, _, _) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/logout",
+            &[("Authorization", &auth)],
+            None,
+        );
+        assert_eq!(status, 204);
+
+        // Subsequent /auth/me -> 401
+        let (status, _, _) = send_http(
+            addr,
+            "GET",
+            "/api/v1/auth/me",
+            &[("Authorization", &auth)],
+            None,
+        );
+        assert_eq!(status, 401);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn vault_sync_isolation_and_account_deletion() {
+        let (addr, state, dir) = start_test_server("vault", false, false);
+
+        // Login
+        let (_, _, body) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/request-code",
+            &[],
+            Some(r#"{"email":"vault@example.com"}"#),
+        );
+        let code = json::parse(&body)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .get("dev_code")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+        let (_, _, body) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/verify-code",
+            &[],
+            Some(&format!(r#"{{"email":"vault@example.com","code":"{}"}}"#, code)),
+        );
+        let token = json::parse(&body)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .get("session_token")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+        let auth = format!("Bearer {}", token);
+
+        // GET /api/v1/vault before init -> 404
+        let (status, _, _) = send_http(
+            addr,
+            "GET",
+            "/api/v1/vault",
+            &[("Authorization", &auth)],
+            None,
+        );
+        assert_eq!(status, 404);
+
+        // PUT without If-Match -> 428
+        let (status, _, _) = send_http(
+            addr,
+            "PUT",
+            "/api/v1/vault",
+            &[("Authorization", &auth)],
+            Some(r#"{"ciphertext":"Y3Qx","iv":"aXYx","kdf_salt":"c2FsdDE="}"#),
+        );
+        assert_eq!(status, 428);
+
+        // PUT before init with If-Match != "0" -> 412
+        let (status, _, _) = send_http(
+            addr,
+            "PUT",
+            "/api/v1/vault",
+            &[("Authorization", &auth), ("If-Match", "\"1\"")],
+            Some(r#"{"ciphertext":"Y3Qx","iv":"aXYx","kdf_salt":"c2FsdDE="}"#),
+        );
+        assert_eq!(status, 412);
+
+        // PUT with If-Match: "0" -> 200 revision 1, ETag "1"
+        let (status, headers, body) = send_http(
+            addr,
+            "PUT",
+            "/api/v1/vault",
+            &[("Authorization", &auth), ("If-Match", "\"0\"")],
+            Some(r#"{"ciphertext":"Y3Qx","iv":"aXYx","kdf_salt":"c2FsdDE="}"#),
+        );
+        assert_eq!(status, 200);
+        assert_eq!(headers.get("etag").map(String::as_str), Some("\"1\""));
+        let put1 = json::parse(&body).unwrap();
+        assert_eq!(put1.as_object().unwrap().get("revision").and_then(|v| v.as_u64()), Some(1));
+
+        // GET /api/v1/vault returns ciphertext + iv + kdf_salt + ETag "1"
+        let (status, headers, body) = send_http(
+            addr,
+            "GET",
+            "/api/v1/vault",
+            &[("Authorization", &auth)],
+            None,
+        );
+        assert_eq!(status, 200);
+        assert_eq!(headers.get("etag").map(String::as_str), Some("\"1\""));
+        let got = json::parse(&body).unwrap();
+        let got_obj = got.as_object().unwrap();
+        assert_eq!(got_obj.get("ciphertext").and_then(|v| v.as_str()), Some("Y3Qx"));
+        assert_eq!(got_obj.get("iv").and_then(|v| v.as_str()), Some("aXYx"));
+        assert_eq!(got_obj.get("kdf_salt").and_then(|v| v.as_str()), Some("c2FsdDE="));
+        assert_eq!(got_obj.get("revision").and_then(|v| v.as_u64()), Some(1));
+
+        // GET with If-None-Match: "1" -> 304 Not Modified
+        let (status, headers, body) = send_http(
+            addr,
+            "GET",
+            "/api/v1/vault",
+            &[("Authorization", &auth), ("If-None-Match", "\"1\"")],
+            None,
+        );
+        assert_eq!(status, 304);
+        assert_eq!(headers.get("etag").map(String::as_str), Some("\"1\""));
+        assert!(body.is_empty());
+
+        // Vault blob is NOT accessible via public GET /api/v1/blobs/{id}
+        let vault_blob_id = {
+            let mut accounts = state.account_store.lock().unwrap();
+            accounts
+                .authenticate(&token)
+                .unwrap()
+                .vault_blob_id
+                .unwrap()
+        };
+        let (status, _, _) = send_http(
+            addr,
+            "GET",
+            &format!("/api/v1/blobs/{}", vault_blob_id),
+            &[],
+            None,
+        );
+        assert_eq!(status, 404);
+
+        // PUT with stale If-Match: "0" -> 412
+        let (status, _, _) = send_http(
+            addr,
+            "PUT",
+            "/api/v1/vault",
+            &[("Authorization", &auth), ("If-Match", "\"0\"")],
+            Some(r#"{"ciphertext":"Y3Qy","iv":"aXYy","kdf_salt":"c2FsdDI="}"#),
+        );
+        assert_eq!(status, 412);
+
+        // PUT with If-Match: "1" -> 200 revision 2, ETag "2"
+        let (status, headers, body) = send_http(
+            addr,
+            "PUT",
+            "/api/v1/vault",
+            &[("Authorization", &auth), ("If-Match", "\"1\"")],
+            Some(r#"{"ciphertext":"Y3Qy","iv":"aXYy","kdf_salt":"c2FsdDI="}"#),
+        );
+        assert_eq!(status, 200);
+        assert_eq!(headers.get("etag").map(String::as_str), Some("\"2\""));
+        let put2 = json::parse(&body).unwrap();
+        assert_eq!(put2.as_object().unwrap().get("revision").and_then(|v| v.as_u64()), Some(2));
+
+        // DELETE /api/v1/account -> 204; removes user, sessions, and vault blob
+        let (status, _, body) = send_http(
+            addr,
+            "DELETE",
+            "/api/v1/account",
+            &[("Authorization", &auth)],
+            None,
+        );
+        assert_eq!(status, 204);
+        assert!(body.is_empty());
+
+        // Session is now invalid
+        let (status, _, _) = send_http(
+            addr,
+            "GET",
+            "/api/v1/auth/me",
+            &[("Authorization", &auth)],
+            None,
+        );
+        assert_eq!(status, 401);
+
+        // Vault blob is deleted from vault_store
+        {
+            let mut vaults = state.vault_store.lock().unwrap();
+            assert!(matches!(vaults.get(&vault_blob_id), Err(StoreError::NotFound)));
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn require_paid_and_production_dev_code_suppression() {
+        let (addr, state, dir) = start_test_server("paid-prod", true, true);
+
+        // In production mode, dev_code is omitted from response
+        let (status, _, body) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/request-code",
+            &[],
+            Some(r#"{"email":"free@example.com"}"#),
+        );
+        assert_eq!(status, 200);
+        let parsed = json::parse(&body).unwrap();
+        assert!(parsed.as_object().unwrap().get("dev_code").is_none());
+
+        // Request via store directly to get a code for login, then downgrade user to "free"
+        let code = {
+            let mut accounts = state.account_store.lock().unwrap();
+            accounts.request_code("free@example.com").unwrap().1
+        };
+        let (status, _, body) = send_http(
+            addr,
+            "POST",
+            "/api/v1/auth/verify-code",
+            &[],
+            Some(&format!(r#"{{"email":"free@example.com","code":"{}"}}"#, code)),
+        );
+        assert_eq!(status, 200);
+        let parsed = json::parse(&body).unwrap();
+        let obj = parsed.as_object().unwrap();
+        let token = obj.get("session_token").unwrap().as_str().unwrap().to_string();
+        let user_id = obj
+            .get("user")
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .get("id")
+            .unwrap()
+            .as_str()
+            .unwrap()
+            .to_string();
+
+        {
+            let mut accounts = state.account_store.lock().unwrap();
+            accounts.set_user_plan(&user_id, "free").unwrap();
+        }
+
+        let auth = format!("Bearer {}", token);
+        let (status, _, _) = send_http(
+            addr,
+            "PUT",
+            "/api/v1/vault",
+            &[("Authorization", &auth), ("If-Match", "\"0\"")],
+            Some(r#"{"ciphertext":"Y3Qx","iv":"aXYx","kdf_salt":"c2FsdDE="}"#),
+        );
+        assert_eq!(status, 402);
 
         let _ = fs::remove_dir_all(&dir);
     }

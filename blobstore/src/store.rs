@@ -6,8 +6,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::sha256::{ct_eq, generate_id, generate_write_token, sha256_hex};
 
-/// Maximum ciphertext payload size per blob (256 KiB).
-pub const MAX_BLOB_BYTES: usize = 256 * 1024;
+/// Maximum ciphertext payload size per blob (512 KiB).
+pub const MAX_BLOB_BYTES: usize = 512 * 1024;
 /// Maximum IV length in bytes.
 pub const MAX_IV_BYTES: usize = 1024;
 /// Default fixed-capacity chunk file size (4 MiB).
@@ -416,6 +416,89 @@ impl ChunkStore {
         Ok(())
     }
 
+    /// Returns the current revision of a non-expired blob without reading its ciphertext.
+    pub fn get_revision(&mut self, id: &str) -> Option<u64> {
+        if !is_valid_id(id) {
+            return None;
+        }
+        let now = now_unix_secs();
+        let meta = self.index.get(id)?;
+        if is_expired(meta, now) {
+            self.index.remove(id);
+            let _ = self.persist_meta();
+            return None;
+        }
+        Some(meta.revision)
+    }
+
+    /// Updates a blob without checking a write token (for authenticated internal stores such as vaults).
+    pub fn update_internal(
+        &mut self,
+        id: &str,
+        expected_revision: u64,
+        ciphertext: &str,
+        iv: &str,
+        ttl_days: Option<u64>,
+    ) -> Result<UpdatedBlob, StoreError> {
+        if !is_valid_id(id) {
+            return Err(StoreError::InvalidId);
+        }
+        let now = now_unix_secs();
+        let ttl = ttl_days.unwrap_or(DEFAULT_TTL_DAYS);
+        validate_payload(ciphertext, iv, ttl)?;
+
+        let existing = match self.index.get(id) {
+            Some(m) => m.clone(),
+            None => return Err(StoreError::NotFound),
+        };
+
+        if is_expired(&existing, now) {
+            self.index.remove(id);
+            self.persist_meta()?;
+            return Err(StoreError::NotFound);
+        }
+
+        if existing.revision != expected_revision {
+            return Err(StoreError::PreconditionFailed);
+        }
+
+        let (chunk_file, offset, len) = self.append_to_chunk(ciphertext.as_bytes())?;
+        let new_revision = existing.revision.saturating_add(1);
+        let expires_at = compute_expires_at(now, ttl);
+
+        let updated = BlobMeta {
+            chunk_file,
+            offset,
+            len,
+            iv: iv.to_string(),
+            revision: new_revision,
+            token_sha256: existing.token_sha256,
+            updated_at: now,
+            expires_at,
+        };
+        self.index.insert(id.to_string(), updated);
+        self.persist_meta()?;
+
+        Ok(UpdatedBlob {
+            id: id.to_string(),
+            revision: new_revision,
+            updated_at: now,
+            expires_at,
+        })
+    }
+
+    /// Deletes a blob without checking a write token (for authenticated internal stores such as vaults).
+    pub fn delete_internal(&mut self, id: &str) -> Result<(), StoreError> {
+        if !is_valid_id(id) {
+            return Err(StoreError::InvalidId);
+        }
+        if self.index.remove(id).is_none() {
+            return Err(StoreError::NotFound);
+        }
+        self.persist_meta()?;
+        Ok(())
+    }
+
     fn append_to_chunk(&mut self, data: &[u8]) -> io::Result<(String, u64, u64)> {
         let len = data.len() as u64;
         if self.active_chunk_len > 0 && self.active_chunk_len + len > self.max_chunk_bytes {
@@ -574,6 +657,22 @@ pub(crate) mod json {
             match self {
                 Value::Uint(n) => Some(*n),
                 Value::Int(n) if *n >= 0 => Some(*n as u64),
+                _ => None,
+            }
+        }
+
+        #[cfg(test)]
+        pub fn as_bool(&self) -> Option<bool> {
+            match self {
+                Value::Bool(b) => Some(*b),
+                _ => None,
+            }
+        }
+
+        #[cfg(test)]
+        pub fn as_array(&self) -> Option<&[Value]> {
+            match self {
+                Value::Array(a) => Some(a.as_slice()),
                 _ => None,
             }
         }
@@ -928,7 +1027,7 @@ mod tests {
         assert_eq!(store.get(&a.id).unwrap().ciphertext, "aaaaaaaaaaaaaaaaaaaa");
         assert_eq!(store.get(&b.id).unwrap().ciphertext, "bbbbbbbbbbbbbbbbbbbb");
 
-        // Exceeding 256 KB fails with PayloadTooLarge.
+        // Exceeding 512 KB fails with PayloadTooLarge.
         let huge = "x".repeat(MAX_BLOB_BYTES + 1);
         assert!(matches!(
             store.create(&huge, "iv3", Some(0)),

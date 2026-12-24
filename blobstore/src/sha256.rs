@@ -160,6 +160,20 @@ pub fn generate_write_token() -> io::Result<String> {
     Ok(base64url_encode(&bytes))
 }
 
+/// Generates an unbiased 6-digit numeric login code using `/dev/urandom`.
+pub fn generate_login_code() -> io::Result<String> {
+    const BOUND: u32 = 1_000_000;
+    const LIMIT: u32 = u32::MAX - (u32::MAX % BOUND);
+    let mut buf = [0u8; 4];
+    loop {
+        random_bytes(&mut buf)?;
+        let val = u32::from_be_bytes(buf);
+        if val < LIMIT {
+            return Ok(format!("{:06}", val % BOUND));
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
