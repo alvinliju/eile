@@ -119,4 +119,4 @@ jobs:
             echo "Health check FAILED! Rolling back NixOS generation..." >&2
             nixos-rebuild switch --rollback
             exit 1
-REMOTE
+          REMOTE
