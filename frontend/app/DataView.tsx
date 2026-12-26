@@ -8,6 +8,7 @@ import {
   Lock,
   Mail,
   MessageSquareHeart,
+  MoonStar,
   TimerReset,
   Upload,
   Trash2,
@@ -37,6 +38,7 @@ interface SettingProps {
   icon: LucideIcon
   title: string
   detail: string
+  className?: string
   children?: ReactNode
 }
 
@@ -54,6 +56,8 @@ export interface DataViewProps {
   history: HistoryState
   showEstimates: boolean
   onToggleEstimates: () => void
+  nightMode: boolean
+  onToggleNightMode: () => void
   onReload: (fromSync?: boolean) => void
   onOpenOnboarding?: () => void
 }
@@ -62,9 +66,9 @@ function counts(periods: Period[], observations: Observation[]): string {
   return `${periods.length} period${periods.length === 1 ? '' : 's'} and ${observations.length} observation${observations.length === 1 ? '' : 's'}`
 }
 
-function Setting({ icon: Icon, title, detail, children }: SettingProps) {
+function Setting({ icon: Icon, title, detail, className, children }: SettingProps) {
   return (
-    <section className="setting">
+    <section className={className ? `setting ${className}` : 'setting'}>
       <Icon size={19} aria-hidden="true" />
       <div>
         <h2>{title}</h2>
@@ -79,6 +83,8 @@ export default function DataView({
   history,
   showEstimates,
   onToggleEstimates,
+  nightMode,
+  onToggleNightMode,
   onReload,
   onOpenOnboarding,
 }: DataViewProps) {
@@ -189,6 +195,24 @@ export default function DataView({
       {note && <p role="status">{note}</p>}
       <div className="card">
         <Setting
+          icon={MoonStar}
+          className="night-mode-setting"
+          title="Night mode"
+          detail="Use a darker appearance on this device."
+        >
+          <button
+            type="button"
+            role="switch"
+            aria-label="Night mode"
+            aria-checked={nightMode}
+            className="setting-switch-btn"
+            onClick={onToggleNightMode}
+          >
+            {nightMode ? 'On' : 'Off'}
+            <span className={nightMode ? 'switch on' : 'switch'} aria-hidden="true" />
+          </button>
+        </Setting>
+        <Setting
           icon={HardDrive}
           title="On this device"
           detail="Your journal is stored here without encryption. Anyone with access to this browser profile can read it. Clearing site data or losing this device can erase your journal."
@@ -205,7 +229,7 @@ export default function DataView({
             role="switch"
             aria-label="Calendar estimates"
             aria-checked={showEstimates}
-            className="estimate-switch-btn"
+            className="setting-switch-btn"
             onClick={onToggleEstimates}
           >
             {showEstimates ? 'On' : 'Off'}

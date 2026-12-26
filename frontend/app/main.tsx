@@ -4,6 +4,7 @@ import {
   ChartNoAxesColumn,
   CalendarDays,
   LockKeyhole,
+  MoonStar,
   Plus,
   Settings2,
   Sun,
@@ -36,6 +37,24 @@ const CheckInModal = lazy(() => import('./CheckInModal'))
 const CycleHistoryModal = lazy(() => import('./CycleHistoryModal'))
 const Onboarding = lazy(() => import('./Onboarding'))
 const PartnerReader = lazy(() => import('./PartnerReader'))
+
+const nightModeKey = 'eile.nightMode.v1'
+
+function readNightMode() {
+  try {
+    return localStorage.getItem(nightModeKey) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function applyNightMode(enabled: boolean) {
+  document.documentElement.toggleAttribute('data-night-mode', enabled)
+  document.querySelector('meta[name="theme-color"]')?.setAttribute(
+    'content',
+    enabled ? '#17141e' : '#fffefa',
+  )
+}
 
 const tabs: Record<TabName, LucideIcon> = {
   Today: Sun,
@@ -73,7 +92,7 @@ function needsOnboarding(history: ReadHistoryResult): boolean {
   }
 }
 
-function App() {
+function App({ initialNightMode }: { initialNightMode: boolean }) {
   const [history, setHistory] = useState<ReadHistoryResult>(readHistory)
   const [tab, setTab] = useState<TabName>('Today')
   const [selected, select] = useState<string | null>(null)
@@ -81,6 +100,7 @@ function App() {
   const [editingPeriods, setEditingPeriods] = useState<EditingPeriodsState | null>(null)
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => needsOnboarding(readHistory()))
   const [showEstimates, setEstimates] = useState<boolean>(readShowEstimates)
+  const [nightMode, setNightMode] = useState(initialNightMode)
   const [partnerLink, setPartnerLink] = useState<PartnerLink | null>(() =>
     parsePartnerHash(window.location.hash),
   )
@@ -120,6 +140,29 @@ function App() {
     setTab(name)
     window.scrollTo(0, 0)
   }
+
+  function toggleNightMode() {
+    const enabled = !nightMode
+    try {
+      localStorage.setItem(nightModeKey, String(enabled))
+      setError('')
+    } catch {
+      setError('Night mode changed for this visit. The setting could not be saved.')
+    }
+    applyNightMode(enabled)
+    setNightMode(enabled)
+  }
+
+  useEffect(() => {
+    function updateNightMode(event: StorageEvent) {
+      if (event.storageArea !== localStorage || (event.key !== nightModeKey && event.key !== null)) return
+      const enabled = readNightMode()
+      applyNightMode(enabled)
+      setNightMode(enabled)
+    }
+    window.addEventListener('storage', updateNightMode)
+    return () => window.removeEventListener('storage', updateNightMode)
+  }, [])
 
   useEffect(() => {
     function resume() {
@@ -305,6 +348,21 @@ function App() {
     logDay: (category?: string) => open({ type: 'daily', category }),
     navigate,
   }
+  const ThemeIcon = nightMode ? Sun : MoonStar
+  const nightModeButton = (
+    <button
+      type="button"
+      className="night-mode-button"
+      role="switch"
+      aria-label="Night mode"
+      aria-checked={nightMode}
+      title={nightMode ? 'Switch to light mode' : 'Switch to night mode'}
+      onClick={toggleNightMode}
+    >
+      <span aria-hidden="true"><ThemeIcon size={20} /></span>
+    </button>
+  )
+
   return (
     <>
       <header className="mast">
@@ -330,14 +388,17 @@ function App() {
               </React.Fragment>
             ))}
           </nav>
-          <button className="local" onClick={() => navigate('Settings')}>
-            <LockKeyhole size={14} />{vaultSynced ? 'Encrypted sync' : 'On this device'}
-          </button>
+          <div className="mast-actions">
+            {nightModeButton}
+            <button className="local" onClick={() => navigate('Settings')}>
+              <LockKeyhole size={14} />{vaultSynced ? 'Encrypted sync' : 'On this device'}
+            </button>
+          </div>
         </div>
       </header>
       <main>
         {error && <p role="alert">{error}</p>}
-        {tab === 'Today' && <TodayView {...shared} />}
+        {tab === 'Today' && <TodayView {...shared} nightModeButton={nightModeButton} />}
         {tab === 'Calendar' && (
           <Calendar
             key={history.snapshot}
@@ -387,6 +448,8 @@ function App() {
               onReload={reload}
               showEstimates={showEstimates}
               onToggleEstimates={shared.toggleEstimates}
+              nightMode={nightMode}
+              onToggleNightMode={toggleNightMode}
               onOpenOnboarding={() => setShowOnboarding(true)}
             />
           </>
@@ -431,4 +494,6 @@ function App() {
   )
 }
 
-createRoot(document.getElementById('root')!).render(<App />)
+const initialNightMode = readNightMode()
+applyNightMode(initialNightMode)
+createRoot(document.getElementById('root')!).render(<App initialNightMode={initialNightMode} />)

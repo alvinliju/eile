@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { AlignJustify, Check, ChevronDown, Activity, ChevronLeft, ChevronRight, Droplet, Heart, Moon, Pill, Plus, Smile, Sparkles, Thermometer, Waves } from 'lucide-react'
 import CycleRing from './CycleRing'
 import SoftIcon from './SoftIcons'
@@ -72,9 +72,10 @@ interface CycleHeaderProps {
   navigate: (tab: TabName) => void
   showEstimates: boolean
   toggleEstimates: () => void
+  nightModeButton: ReactNode
 }
 
-function CycleHeader({ history, day, setDay, navigate, showEstimates, toggleEstimates }: CycleHeaderProps) {
+function CycleHeader({ history, day, setDay, navigate, showEstimates, toggleEstimates, nightModeButton }: CycleHeaderProps) {
   const [hidden, setHidden] = useState(() => {
     try { return localStorage.getItem('eile.hideBackupTip') === 'yes' }
     catch { return false }
@@ -86,6 +87,7 @@ function CycleHeader({ history, day, setDay, navigate, showEstimates, toggleEsti
   }
   return <div className="mobile-date">
     <div className="cycle-header">
+      {nightModeButton}
       <h1>{day === history.date ? 'Your current cycle' : formatDay(day, { weekday: 'long', month: 'short', day: 'numeric' })}</h1>
       <button aria-label="Open settings" onClick={() => navigate('Settings')}><AlignJustify size={21}/></button>
     </div>
@@ -249,6 +251,7 @@ export interface TodayViewProps {
   logDay: (category?: string) => void
   showEstimates: boolean
   toggleEstimates: () => void
+  nightModeButton: ReactNode
   checkIn: () => void
 }
 

@@ -43,7 +43,7 @@ function Track({ length, cycleDay, recorded, projected, window }: TrackProps) {
     <Droplet x="-54" y="-150" width="24" height="26" fill="var(--rose)" stroke="var(--rose)"/>
     {length && length <= 60 && Array.from({ length }, (_, i) =>
       <circle key={i} transform={'rotate(' + angle(i) + ')'} cy="-115" r="2.1"
-        fill={recorded != null && i < recorded ? 'var(--rose)' : projected != null && i < projected ? 'var(--petal)' : '#dedbd8'}/>)}
+        fill={recorded != null && i < recorded ? 'var(--rose)' : projected != null && i < projected ? 'var(--petal)' : 'var(--night-ring-mark, #dedbd8)'}/>)}
     {length && window && <g transform={turn(angle(window.ovulationIdx))}>
       <circle r="10" fill="#92e4ef"/><circle r="3" cy="-4" fill="var(--teal-ink)"/>
     </g>}

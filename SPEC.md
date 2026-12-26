@@ -41,6 +41,7 @@ All dates are civil calendar dates in `YYYY-MM-DD` form.
 
 - `orbit.periods.v1` — JSON array of `{ start, end? }` periods (kept for backward compatibility with earlier local installs).
 - `eile.observations.v1` stores daily observations. `eile.notes.v1` stores optional private daily notes (max 280 chars per day, erased with the journal and excluded from appointment summaries by default). `eile.categories.v1` controls shortcuts, `eile.estimates.v1` controls estimate visibility, `eile.onboarded.v1` records whether the optional first-run intro and founder's note were completed, `eile.partnerShare.v1` stores the local encrypted Partner Connect record (`id`, `writeToken`, `key`, `revision`, opt-in flags), and `eile.vaultSync.v1` stores the optional device-local Encrypted Sync session and derived `vaultKey` (never sent to the server).
+- `eile.nightMode.v1` stores the appearance preference on the current browser or app installation. The header icon and Settings switch control the same preference. Night mode is off by default. The preference is excluded from sync and journal exports. Appointment summaries print in the light palette.
 - `eile.retention.days` — `'0'`, `'30'`, `'90'`, or `'365'`.
 - Writes check the last-read snapshot and reject edits if another tab modified storage.
 

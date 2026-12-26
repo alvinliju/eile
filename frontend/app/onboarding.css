@@ -41,14 +41,14 @@
   height: 38px;
   padding: 0;
   border-radius: 50%;
-  background: #f2f1ec;
+  background: var(--side);
   color: var(--ink);
 }
 
 .onboarding-progress {
   height: 5px;
   border-radius: 999px;
-  background: #eceae4;
+  background: var(--night-hover, #eceae4);
   overflow: hidden;
 }
 
@@ -91,8 +91,8 @@
   width: 72px;
   height: 72px;
   border-radius: 22px;
-  background: #fff5ee;
-  border: 1px solid #f6e2d3;
+  background: var(--night-amber-surface, #fff5ee);
+  border: 1px solid var(--night-amber-border, #f6e2d3);
   display: grid;
   place-items: center;
   margin: 4px auto 0;
@@ -139,7 +139,7 @@
 }
 
 .reason-card.active {
-  background: #eef8fa;
+  background: var(--night-teal-surface, #eef8fa);
   border-color: var(--teal);
 }
 
@@ -147,14 +147,14 @@
   width: 40px;
   height: 40px;
   border-radius: 12px;
-  background: #f8f7f3;
+  background: var(--night-side, #f8f7f3);
   display: grid;
   place-items: center;
   flex-shrink: 0;
 }
 
 .reason-card.active .reason-icon {
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .reason-copy {
@@ -181,7 +181,7 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  border: 1.5px solid #cfcdc6;
+  border: 1.5px solid var(--night-border, #cfcdc6);
   display: grid;
   place-items: center;
   flex-shrink: 0;
@@ -191,6 +191,7 @@
 .reason-check.active {
   background: var(--teal);
   border-color: var(--teal);
+  color: var(--on-teal, #fff);
 }
 
 .onboard-quick-dates {
@@ -203,7 +204,7 @@
 .onboard-chip {
   padding: 8px 14px;
   border-radius: 999px;
-  background: #f2f1ec;
+  background: var(--side);
   border: 1.5px solid transparent;
   font-size: 13.5px;
   font-weight: 550;
@@ -212,7 +213,7 @@
 }
 
 .onboard-chip.active {
-  background: #e6f5f8;
+  background: var(--night-teal-surface, #e6f5f8);
   border-color: var(--teal);
   color: var(--teal-ink);
   font-weight: 650;
@@ -288,9 +289,9 @@
   flex-shrink: 0;
 }
 
-.promise-badge.teal { background: #e6f5f8; color: var(--teal); }
-.promise-badge.rose { background: #fff0f2; color: var(--rose); }
-.promise-badge.amber { background: #fff4df; color: #b56d0e; }
+.promise-badge.teal { background: var(--night-teal-surface, #e6f5f8); color: var(--teal); }
+.promise-badge.rose { background: var(--tint); color: var(--rose); }
+.promise-badge.amber { background: var(--night-amber-surface, #fff4df); color: var(--night-amber-ink, #b56d0e); }
 
 .founder-letter {
   background: var(--surface);
@@ -310,7 +311,7 @@
   justify-self: start;
   padding: 5px 11px;
   border-radius: 999px;
-  background: #fff0f2;
+  background: var(--tint);
   color: var(--rose);
   font-size: 12px;
   font-weight: 650;
