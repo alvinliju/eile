@@ -61,6 +61,7 @@ import {
   saveObservations,
 } from './storage'
 import type { CatalogItem, HistoryState, Observation } from './types'
+import { loadProfile } from './profile'
 import './day-panel.css'
 
 const intensity = new Set(['flow_light', 'flow_medium', 'flow_heavy'])
@@ -185,12 +186,13 @@ const ITEM_ICONS: Record<string, LucideIcon> = {
 
 interface MeasurementProps {
   item: CatalogItem
+  draft?: string
+  setDraft: (value: string | null) => void
   entry?: Observation
   onChange: (value: number | null) => boolean
 }
 
-function Measurement({ item, entry, onChange }: MeasurementProps) {
-  const [draft, setDraft] = useState<string | null>(null)
+function Measurement({ item, entry, onChange, draft, setDraft }: MeasurementProps) {
   const value = draft ?? entry?.value ?? ''
   return (
     <form className="num-obs-row" onSubmit={event => {
@@ -235,6 +237,9 @@ export default function DayPanel({
   onClose,
   onReload,
 }: DayPanelProps) {
+  // Keep unsaved measurements across searches and day changes, scoped to this panel.
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const [loggedOnly, setLoggedOnly] = useState(false)
   const [query, setQuery] = useState('')
   const [showAll, setShowAll] = useState(false)
   const [error, setError] = useState('')
@@ -242,6 +247,18 @@ export default function DayPanel({
   const [note, setNote] = useState(() => readNote(day))
   const [savedNote, setSavedNote] = useState(() => readNote(day))
   const { catalog, enabledCategories, observations } = history
+  const [preferred] = useState(() => new Set(loadProfile().symptoms))
+  const quickFeelings = useMemo(() => {
+    const picks = catalog.flatMap(c => c.items)
+      .filter(item => preferred.has(item.kind) && item.type !== 'number')
+      .map((item, index) => ({
+        kind: item.kind,
+        label: item.label,
+        icon: ITEM_ICONS[item.kind] ?? Activity,
+        tone: QUICK_FEELINGS[index % QUICK_FEELINGS.length].tone,
+      }))
+    return [...picks, ...QUICK_FEELINGS.filter(item => !preferred.has(item.kind))].slice(0, 4)
+  }, [catalog, preferred])
   const estimatesOn = showEstimates ?? readShowEstimates()
   const entries = getDayState(dayIndex, day).observations
   const customize = category === 'customize'
@@ -260,14 +277,19 @@ export default function DayPanel({
     ? 'Choose your shortcuts. Recorded entries stay visible on the day you logged them.'
     : formatDay(day, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
   const filter = query.toLowerCase().trim()
-  const visible = bundleCats
+  const matching = bundleCats
     ? bundleCats
     : focused
       ? [focused]
-      : catalog.map(c => c.label.toLowerCase().includes(filter)
+      : [...catalog].sort((a, b) => Number(enabledCategories.includes(b.id)) - Number(enabledCategories.includes(a.id)))
+        .map(c => c.label.toLowerCase().includes(filter)
           ? c
           : { ...c, items: c.items.filter(i => i.label.toLowerCase().includes(filter) || (i.group && i.group.toLowerCase().includes(filter))) }
         ).filter(c => c.items.length)
+  const visible = loggedOnly
+    ? matching.map(c => ({ ...c, items: c.items.filter(i => entries.some(o => o.kind === i.kind)) }))
+        .filter(c => c.items.length)
+    : matching
   const scopedCats = bundleCats ?? (focused ? [focused] : null)
   const inFocus = (entry: Observation) => Boolean(entry.day === day && scopedCats?.some(c => c.items.some(i => i.kind === entry.kind)))
 
@@ -344,15 +366,18 @@ export default function DayPanel({
 
   function persistNote() {
     const trimmed = note.trim().slice(0, MAX_NOTE_LENGTH)
-    if (trimmed === savedNote) return
+    if (trimmed === savedNote) return true
     if (commit(() => saveNote(day, trimmed), trimmed ? 'Note saved' : 'Note cleared')) {
       setNote(trimmed)
       setSavedNote(trimmed)
+      return true
     }
+    return false
   }
 
   function handleClose() {
-    persistNote()
+    if (!persistNote()) return
+    if (Object.keys(drafts).length && !window.confirm('Discard unsaved measurements for this session?')) return
     onClose()
   }
 
@@ -369,13 +394,16 @@ export default function DayPanel({
     <Panel title={title} subtitle={subtitle} onClose={handleClose} footer={<>
       {scopedCats && entries.some(inFocus) && !scopedCats.some(c => c.items.some(i => i.type === 'number')) &&
         <button className="danger-ghost" onClick={() =>
+          window.confirm('Clear the logged entries in this category for ' + formatDay(day, { month: 'long', day: 'numeric' }) + '?') &&
           commit(() => saveObservations(history, observations.filter(o => !inFocus(o))), 'Entries cleared')
         }>Clear</button>}
       {scopedCats && !customize && (
         <button type="button" className="btn-outline" onClick={() => setShowAll(true)}>All categories</button>
       )}
       <div className="panel-footer-spacer" />
-      {error ? <small role="alert" className="panel-error">{error}</small> : <small role="status">{notice}</small>}
+      <small className={error ? 'daily-feedback panel-error' : 'daily-feedback'} role={error ? 'alert' : 'status'}>
+        {error || notice || (!customize && 'Selections save automatically')}
+      </small>
       <button className="primary day-panel-done" onClick={handleClose}>Done</button>
     </>}>
       {customize ? (
@@ -415,6 +443,7 @@ export default function DayPanel({
                     aria-current={d === history.date ? 'date' : undefined}
                     aria-label={
                       formatDay(d, { weekday: 'long', month: 'long', day: 'numeric' }) +
+                      (hasLogs ? ', has entries' : '') +
                       (isRecorded ? ', period' : '') +
                       (isProjected ? ', estimated period' : '') +
                       (isOvulation ? ', estimated ovulation' : isFertile ? ', estimated fertile' : '')
@@ -426,8 +455,12 @@ export default function DayPanel({
                       (isFertile ? ' fertile' : '')
                     }
                     onClick={() => {
-                      persistNote()
-                      onSelectDay(d)
+                      if (d !== day && persistNote()) {
+                        setLoggedOnly(false)
+                        setQuery('')
+                        setNotice('')
+                        onSelectDay(d)
+                      }
                     }}
                   >
                     <small>{WEEKDAY_LETTERS[idx]}</small>
@@ -442,20 +475,27 @@ export default function DayPanel({
             </div>
           )}
 
+          {!scopedCats && (
+            <div className="daily-filter" role="group" aria-label="Show entries">
+              <button type="button" aria-pressed={!loggedOnly} onClick={() => setLoggedOnly(false)}>All categories</button>
+              <button type="button" aria-pressed={loggedOnly} onClick={() => setLoggedOnly(true)}>Logged ({entries.length})</button>
+            </div>
+          )}
+
           {!scopedCats && <label className="search-box">
             <Search size={16} />
             <input type="search" aria-label="Search categories and symptoms" placeholder="Search categories and symptoms"
               value={query} onChange={event => setQuery(event.target.value)} />
           </label>}
 
-          {!scopedCats && !filter && (
-            <section className="quick-feelings-card" aria-label="What are you feeling today?">
+          {!scopedCats && !filter && !loggedOnly && (
+            <section className="quick-feelings-card" aria-label="Quick log">
               <div className="quick-feelings-head">
-                <h3>What are you feeling today?</h3>
+                <h3>{day === history.date ? 'How are you feeling?' : 'How did you feel?'}</h3>
                 <small>One-tap quick log</small>
               </div>
               <div className="quick-feelings-grid">
-                {QUICK_FEELINGS.map(item => {
+                {quickFeelings.map(item => {
                   const active = entries.some(o => o.kind === item.kind)
                   const Icon = item.icon
                   return (
@@ -505,7 +545,7 @@ export default function DayPanel({
             </section>
           )}
 
-          {!visible.length && <p className="empty-note">No matches. Try another search.</p>}
+          {!visible.length && <p className="empty-note" role="status">{filter ? 'No matches. Try another search.' : 'No entries for this day. Choose All categories to log one.'}</p>}
           {visible.map(c => {
             const useTiles = TILE_CATEGORIES.has(c.id)
             const hasGroups = c.items.some(item => item.group)
@@ -536,11 +576,20 @@ export default function DayPanel({
                       role="group"
                       aria-label={groupLabel ? `${c.label}: ${groupLabel}` : c.label}
                     >
-                      {groupItems.map(item => {
+                      {[...groupItems].sort((a, b) => Number(preferred.has(b.kind)) - Number(preferred.has(a.kind))).map(item => {
                         const entry = entries.find(o => o.kind === item.kind)
                         const Icon = ITEM_ICONS[item.kind]
                         if (item.type === 'number') {
-                          return <Measurement key={`${day}:${item.kind}`} item={item} entry={entry} onChange={value => changeEntry(item.kind, value)} />
+                          const key = day + ':' + item.kind
+                          return <Measurement key={key} item={item} entry={entry}
+                            draft={drafts[key]}
+                            setDraft={value => setDrafts(prev => {
+                              const next = { ...prev }
+                              if (value === null || value === String(entry?.value ?? '')) delete next[key]
+                              else next[key] = value
+                              return next
+                            })}
+                            onChange={value => changeEntry(item.kind, value)} />
                         }
                         if (useTiles) {
                           const tone = getTileTone(c.id, item.kind)

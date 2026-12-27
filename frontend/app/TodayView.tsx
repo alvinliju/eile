@@ -69,7 +69,7 @@ interface CycleHeaderProps {
   history: HistoryState
   day: string
   setDay: (date: string) => void
-  navigate: (tab: TabName) => void
+  navigate: (tab: TabName, page?: 'backup') => void
   showEstimates: boolean
   toggleEstimates: () => void
   nightModeButton: ReactNode
@@ -95,7 +95,7 @@ function CycleHeader({ history, day, setDay, navigate, showEstimates, toggleEsti
       <strong>Your cycle data stays on this device. Save a copy before switching phones.</strong>
       <div>
         <button onClick={dismiss}>Hide this banner</button>
-        <button onClick={() => navigate('Settings')}>Backup options</button>
+        <button onClick={() => navigate('Settings', 'backup')}>Backup options</button>
       </div>
     </aside>}
     <div className="day-controls">
@@ -245,7 +245,7 @@ export interface TodayViewProps {
   dayIndex: Map<string, DayIndexEntry>
   day: string
   setDay: (date: string) => void
-  navigate: (tab: TabName) => void
+  navigate: (tab: TabName, page?: 'backup') => void
   openCycle: (start: string) => void
   logPeriod: () => void
   logDay: (category?: string) => void

@@ -1,103 +1,125 @@
-import { useState } from 'react'
-import { ArrowLeft, Check, Download, HardDrive, Heart, LockKeyhole, Mail, Sparkles } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ArrowLeft, Check, ChevronRight, LockKeyhole, NotebookPen } from 'lucide-react'
 import SoftIcon from './SoftIcons'
-import { offsetDay } from './dates'
-import { save, saveLocalCategories, saveShowEstimates } from './storage'
-import type { HistoryState, Period } from './types'
+import { DEFAULT_CATALOG } from './catalog'
+import { offsetDay, validDate } from './dates'
+import { loadProfile, type Profile } from './profile'
+import type { HistoryState } from './types'
 import './onboarding.css'
 
-interface ReasonOption {
-  id: string
-  title: string
-  detail: string
-  icon: string
+const goals = [
+  ['period', 'Track my cycle', 'flow_medium'],
+  ['patterns', 'Notice symptoms', 'cramps'],
+  ['mood', 'Mood & sleep', 'mood_calm'],
+  ['contraception', 'Contraception', 'oc_on_time'],
+  ['sex', 'Sexual health', 'sex_protected'],
+  ['simple', 'Private journal', ''],
+]
+const ages = ['Under 18', '18–24', '25–34', '35–44', '45–54', '55+']
+const noPeriods = 'No current periods'
+const regularities = ['Very regular', 'Mostly regular', 'Irregular', 'I’m not sure', noPeriods]
+
+function toggle(list: string[], id: string) {
+  return list.includes(id) ? list.filter(value => value !== id) : [...list, id]
 }
 
-const REASONS: ReasonOption[] = [
-  {
-    id: 'period',
-    title: 'Know when my period is coming',
-    detail: 'Shows transparent calendar estimates on your ring and calendar (always toggleable off).',
-    icon: 'flow_medium',
-  },
-  {
-    id: 'patterns',
-    title: 'Understand my mood & symptom patterns',
-    detail: 'Enables Mood, Symptoms, and Sleep & energy so you can spot what repeats across cycles.',
-    icon: 'mood_calm',
-  },
-  {
-    id: 'contraception',
-    title: 'Track sex & contraception privately',
-    detail: 'Adds Sex & drive and grouped Pill, barrier, and long-term contraceptive options.',
-    icon: 'sex_protected',
-  },
-  {
-    id: 'simple',
-    title: 'Just keep a simple, private log',
-    detail: 'Clean log-only mode without calendar predictions or clutter.',
-    icon: 'sleep_good',
-  },
-]
-
-const ENGINEER_EMAIL = 'alvinliju44@gmail.com'
+function Bloom() {
+  return <svg className="setup-bloom" viewBox="0 0 280 202" aria-hidden="true">
+    <circle cx="140" cy="106" r="94" fill="#fae6ca"/>
+    <path d="M142 195Q153 124 126 78M145 170Q150 126 207 90M143 184Q130 153 85 143" stroke="#226b63" strokeWidth="4" fill="none"/>
+    <path d="M146 177Q172 119 232 135Q211 183 146 177M142 155Q78 149 76 101Q130 103 142 155" fill="#458579"/>
+    <path d="M139 186Q73 192 48 142Q115 137 139 186M169 127Q160 81 198 61Q201 102 169 127" fill="#94b99b"/>
+    <g transform="translate(121 70) rotate(-18)">
+      {[0,60,120,180,240,300].map(angle => <ellipse key={angle} transform={`rotate(${angle})`} cy="-25" rx="19" ry="28" fill="#f58976"/>)}
+      <circle r="19" fill="#b94839"/><circle r="11" fill="#ffd37c"/>
+    </g>
+    <path d="M200 101Q182 57 210 80Q224 42 228 81Q260 67 229 99Q213 109 200 101" fill="#e49e36"/>
+    <path d="M51 61v20m-10-10h20m146-47v12m-6-6h12" stroke="#c77d33" strokeWidth="3" strokeLinecap="round"/>
+  </svg>
+}
 
 export interface OnboardingProps {
   history: HistoryState
   onComplete: () => void
+  editing?: boolean
+  onSaveProfile: (p: Profile, start?: string) => void
 }
 
-export default function Onboarding({ history, onComplete }: OnboardingProps) {
-  const [step, setStep] = useState(0)
-  const [reasons, setReasons] = useState<Set<string>>(() => new Set(['period', 'patterns']))
-  const [lastStart, setLastStart] = useState('')
-  const [durationDays, setDurationDays] = useState(0)
+export default function Onboarding({ history, onComplete, editing = false, onSaveProfile }: OnboardingProps) {
+  const [profile, setProfile] = useState<Profile>(loadProfile)
+  const [start, setStart] = useState('')
   const [error, setError] = useState('')
+  const [requestedStep, setStep] = useState(editing ? 'nickname' : 'welcome')
+  const dialog = useRef<HTMLDialogElement>(null)
+  const title = useRef<HTMLHeadingElement>(null)
 
-  const totalSteps = 4
+  useLayoutEffect(() => {
+    const node = dialog.current!
+    node.showModal()
+    return () => node.close()
+  }, [])
 
-  function toggleReason(id: string) {
-    setReasons(prev => {
-      const next = new Set(prev)
-      if (next.has(id)) {
-        next.delete(id)
-      } else {
-        if (id === 'simple') next.delete('period')
-        if (id === 'period') next.delete('simple')
-        next.add(id)
-      }
-      return next
-    })
+
+  const has = (goal: string) => profile.goals.includes(goal)
+  const cycle = has('period') && profile.regularity !== noPeriods
+  const canLog = cycle && !editing && !history.periods.length
+  const choices = DEFAULT_CATALOG.flatMap(({ id, items }) => {
+    if (has('patterns') && id === 'flow') return items.filter(item => ['flow_heavy', 'blood_clots'].includes(item.kind))
+    if (has('patterns') && ['symptoms', 'discharge'].includes(id)) return items
+    if (has('mood') && ['mood', 'energy'].includes(id)) return items
+    return []
+  })
+  const steps = [
+    ...editing ? [] : ['welcome', 'privacy'],
+    'nickname', 'age', 'goals',
+    ...has('period') ? ['regularity'] : [],
+    ...canLog ? ['start'] : [],
+    ...cycle ? ['duration'] : [],
+    ...choices.length ? ['symptoms'] : [],
+    'summary',
+  ]
+  // A background vault restore may remove the date question while it is open.
+  const step = steps.includes(requestedStep) ? requestedStep : 'summary'
+  const index = steps.indexOf(step)
+  useLayoutEffect(() => { title.current?.focus({ preventScroll: true }) }, [step])
+  const change = (patch: Partial<Profile>) => setProfile(p => ({ ...p, ...patch }))
+  const go = (next: string) => { setError(''); setStep(next) }
+  const nickname = profile.nickname.trim()
+  const dateError = start && (!validDate(start) || start > history.date)
+  const screens: Record<string, [string, string]> = {
+    welcome: ['Hello, I’m Eile.', 'A little more understanding of your body, every day.'],
+    privacy: ['Your body. Your data.', 'Eile is open source. No ads, no tracking, no account required.'],
+    nickname: ['What should we call you?', 'Optional. Your nickname stays on this device.'],
+    age: ['What’s your age range?', 'Optional. This is for your local profile only. It won’t change your estimates.'],
+    goals: [nickname ? `What brings you here, ${nickname}?` : 'What brings you to Eile?', 'Choose any that fit. You can change these later in Settings.'],
+    regularity: ['How predictable are your periods?', 'Choose the closest match for your profile.'],
+    start: ['When did your last period start?', 'You can review this date before adding it to your calendar.'],
+    duration: ['How long does your period usually last?', 'For your profile only. This won’t add an end date to your calendar.'],
+    symptoms: ['What would you like to keep an eye on?', 'Pick your favorites for daily logging. This won’t record any symptoms.'],
+    summary: [nickname ? `All set, ${nickname}?` : 'All set?', 'Tap a row to make changes before saving.'],
+  }
+  const summary: Record<string, [string, string]> = {
+    nickname: ['Nickname', nickname],
+    age: ['Age range', profile.age],
+    goals: ['Goals', goals.filter(([id]) => has(id)).map(([,label]) => label).join(', ')],
+    regularity: ['Cycle', profile.regularity],
+    start: ['Add period start', start],
+    duration: ['Usual duration', profile.duration ? `${profile.duration} ${profile.duration === 1 ? 'day' : 'days'}` : ''],
+    symptoms: ['Favorites', choices.filter(c => profile.symptoms.includes(c.kind)).map(c => c.label).join(', ')],
   }
 
-  function finish({ skipPrefs = false }: { skipPrefs?: boolean } = {}) {
+  function finish(skip: boolean) {
     try {
-      if (!skipPrefs) {
-        const wantsSimpleOnly = reasons.has('simple') && !reasons.has('period')
-        saveShowEstimates(!wantsSimpleOnly)
-
-        const cats = new Set(['flow', 'symptoms', 'mood'])
-        if (reasons.has('patterns')) cats.add('energy')
-        if (reasons.has('contraception')) {
-          cats.add('sex')
-          cats.add('contraceptives')
-        }
-        saveLocalCategories(Array.from(cats))
-
-        if (lastStart && lastStart <= history.date && history.periods.length === 0) {
-          let record: Period = { start: lastStart }
-          if (durationDays > 1) {
-            const candidateEnd = offsetDay(lastStart, durationDays - 1)
-            const clampedEnd = candidateEnd > history.date ? history.date : candidateEnd
-            if (clampedEnd > lastStart) record = { start: lastStart, end: clampedEnd }
-          }
-          save(history, [record])
-        }
+      if (!skip) {
+        onSaveProfile({
+          ...profile, nickname,
+          regularity: has('period') ? profile.regularity : '',
+          duration: cycle ? profile.duration : null,
+          symptoms: profile.symptoms.filter(id => choices.some(c => c.kind === id)),
+        }, canLog && start && !dateError ? start : undefined)
       }
-      try {
-        localStorage.setItem('eile.onboarded.v1', 'yes')
-      } catch {
-        /* Ignore storage errors when marking onboarded */
+      if (!editing) {
+        try { localStorage.setItem('eile.onboarded.v1', 'yes') } catch { /* Allow offline setup to close. */ }
       }
       onComplete()
     } catch (err) {
@@ -105,216 +127,89 @@ export default function Onboarding({ history, onComplete }: OnboardingProps) {
     }
   }
 
-  const quickDates = [
-    { label: 'Today', date: history.date },
-    { label: 'Yesterday', date: offsetDay(history.date, -1) },
-    { label: '3 days ago', date: offsetDay(history.date, -3) },
-    { label: '1 week ago', date: offsetDay(history.date, -7) },
-  ]
-
-  return (
-    <div className="onboarding-shell" role="dialog" aria-modal="true" aria-label="Welcome to Eile">
-      <div className="onboarding-card">
-        <header className="onboarding-top">
-          {step > 0 ? (
-            <button type="button" className="onboarding-back" aria-label="Previous step" onClick={() => setStep(s => s - 1)}>
-              <ArrowLeft size={18} />
-            </button>
-          ) : (
-            <span className="onboarding-brand">Eile</span>
-          )}
-          <div className="onboarding-progress" aria-label={`Step ${step + 1} of ${totalSteps}`}>
-            <span style={{ width: `${((step + 1) / totalSteps) * 100}%` }} />
-          </div>
-          {step < totalSteps - 1 ? (
-            <button type="button" className="onboarding-skip" onClick={() => finish({ skipPrefs: true })}>
-              Skip
-            </button>
-          ) : (
-            <span className="onboarding-skip-spacer" />
-          )}
-        </header>
-
-        <div className="onboarding-body">
-          {step === 0 && (
-            <div className="onboarding-step">
-              <div className="onboarding-hero-icon" aria-hidden="true">
-                <SoftIcon kind="mood_happy" size={56} />
-              </div>
-              <h1>What brings you to Eile?</h1>
-              <p className="onboarding-sub">Choose all that apply. You can change everything anytime in Settings.</p>
-              <div className="reason-list" role="group" aria-label="Reasons for using Eile">
-                {REASONS.map(item => {
-                  const active = reasons.has(item.id)
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      aria-pressed={active}
-                      className={active ? 'reason-card active' : 'reason-card'}
-                      onClick={() => toggleReason(item.id)}
-                    >
-                      <span className="reason-icon" aria-hidden="true">
-                        <SoftIcon kind={item.icon} size={32} />
-                      </span>
-                      <span className="reason-copy">
-                        <strong>{item.title}</strong>
-                        {active && <small>{item.detail}</small>}
-                      </span>
-                      <span className={active ? 'reason-check active' : 'reason-check'} aria-hidden="true">
-                        {active && <Check size={13} strokeWidth={3} />}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
-          {step === 1 && (
-            <div className="onboarding-step">
-              <div className="onboarding-hero-icon" aria-hidden="true">
-                <SoftIcon kind="flow_medium" size={56} />
-              </div>
-              <h1>When did your last period start?</h1>
-              <p className="onboarding-sub">Optional. Skip this if you don’t remember or want to log later on the calendar.</p>
-
-              <div className="onboard-quick-dates">
-                {quickDates.map(item => (
-                  <button
-                    key={item.label}
-                    type="button"
-                    aria-pressed={lastStart === item.date}
-                    className={lastStart === item.date ? 'onboard-chip active' : 'onboard-chip'}
-                    onClick={() => setLastStart(lastStart === item.date ? '' : item.date)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-
-              <label className="onboard-date-field">
-                <span>Or pick a start date</span>
-                <input
-                  type="date"
-                  max={history.date}
-                  value={lastStart}
-                  onChange={e => setLastStart(e.target.value)}
-                />
-              </label>
-
-              {lastStart && (
-                <div className="onboard-duration">
-                  <span>How many days did it last? (optional)</span>
-                  <div className="onboard-quick-dates">
-                    {[
-                      { days: 0, label: 'Start only / ongoing' },
-                      { days: 3, label: '3 days' },
-                      { days: 4, label: '4 days' },
-                      { days: 5, label: '5 days' },
-                      { days: 6, label: '6 days' },
-                      { days: 7, label: '7 days' },
-                    ].map(opt => (
-                      <button
-                        key={opt.days}
-                        type="button"
-                        aria-pressed={durationDays === opt.days}
-                        className={durationDays === opt.days ? 'onboard-chip active' : 'onboard-chip'}
-                        onClick={() => setDurationDays(opt.days)}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {step === 2 && (
-            <div className="onboarding-step">
-              <div className="onboarding-hero-icon" aria-hidden="true">
-                <SoftIcon kind="sex_protected" size={56} />
-              </div>
-              <h1>Private by design, not by subscription</h1>
-              <p className="onboarding-sub">Eile works completely offline on this device. No sign-in, no tracking, no paywalls.</p>
-
-              <div className="promise-list">
-                <div className="promise-item">
-                  <span className="promise-badge teal"><LockKeyhole size={18} /></span>
-                  <div>
-                    <strong>Zero third-party servers</strong>
-                    <p>Your cycle dates, symptoms, moods, and private notes never leave your device.</p>
-                  </div>
-                </div>
-                <div className="promise-item">
-                  <span className="promise-badge rose"><HardDrive size={18} /></span>
-                  <div>
-                    <strong>Honest calendar estimates</strong>
-                    <p>Predictions are transparent calendar math (not for contraception) and can be hidden anytime.</p>
-                  </div>
-                </div>
-                <div className="promise-item">
-                  <span className="promise-badge amber"><Download size={18} /></span>
-                  <div>
-                    <strong>Your journal is portable</strong>
-                    <p>Export a clean JSON backup or print a one-page appointment summary whenever you need it.</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {step === 3 && (
-            <div className="onboarding-step">
-              <div className="founder-letter">
-                <div className="founder-tag">
-                  <Heart size={14} fill="currentColor" aria-hidden="true" />
-                  <span>A note from the founder</span>
-                </div>
-                <h1>Why I built Eile</h1>
-                <p>
-                  Hi. I'm Alvin. Nobody should have to pay a subscription just to track their own cycle, or trust third parties with their most sensitive health data.
-                </p>
-                <p>
-                  All my life I've built things that nobody really needed. This is different, and worth all the effort.
-                </p>
-                <p>
-                  If you run into any bug, anything confusing, or something you wish Eile did better, write to us from Settings or email{' '}
-                  <a href={`mailto:${ENGINEER_EMAIL}?subject=${encodeURIComponent('[Eile] Hi from a new user')}`}>{ENGINEER_EMAIL}</a>.
-                  {' '}I can assure you we'll take care of it in <strong>under 7 days</strong>.
-                </p>
-                <div className="founder-signoff">
-                  <Sparkles size={15} aria-hidden="true" />
-                  <span>Thank you for trusting Eile on your device.</span>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {error && <p role="alert" className="panel-error">{error}</p>}
-        </div>
-
-        <footer className="onboarding-footer">
-          {step < totalSteps - 1 ? (
-            <button type="button" className="primary onboarding-cta" onClick={() => setStep(s => s + 1)}>
-              {step === 1 && !lastStart ? 'Skip for now' : 'Continue'}
-            </button>
-          ) : (
-            <div className="onboarding-final-actions">
-              <button type="button" className="primary onboarding-cta" onClick={() => finish()}>
-                Start using Eile
-              </button>
-              <a
-                className="btn-outline onboarding-mail"
-                href={`mailto:${ENGINEER_EMAIL}?subject=${encodeURIComponent('[Eile] Feedback')}`}
-              >
-                <Mail size={15} /> Write to us anytime
-              </a>
-            </div>
-          )}
-        </footer>
+  const single = (options: string[], key: 'age' | 'regularity') => <div className="setup-options">
+    {options.map(option => <button key={option} aria-pressed={profile[key] === option}
+      onClick={() => change({ [key]: profile[key] === option ? '' : option })}>{option}</button>)}
+  </div>
+  const review = step === 'summary'
+  const next = () => go(steps[index + 1])
+  return <dialog className="onboarding-shell" ref={dialog} aria-labelledby="setup-title"
+    onCancel={e => { e.preventDefault(); if (index) go(steps[index - 1]); else if (editing) onComplete() }}>
+    <div className="onboarding-card">
+      <header className="onboarding-top">
+        {index ? <button className="onboarding-back" aria-label="Previous step" onClick={() => go(steps[index - 1])}><ArrowLeft size={20}/></button>
+          : <span className="onboarding-brand">Eile</span>}
+        <progress aria-label="Setup progress" value={index + 1} max={steps.length}/>
+        <button className="onboarding-skip" onClick={() => finish(true)}>{editing ? 'Cancel' : 'Skip setup'}</button>
+      </header>
+      <div key={step} className="onboarding-body">
+        {(step === 'welcome' || review) && <Bloom/>}
+        {step === 'privacy' && <LockKeyhole className="setup-lock" size={48}/>}
+        <h1 id="setup-title" tabIndex={-1} ref={title}>{screens[step][0]}</h1>
+        <p>{screens[step][1]}</p>
+        {step === 'privacy' && <div className="setup-info">
+          <strong>Works offline</strong><p>Your nickname and age range stay here. Optional encrypted sync includes tracking settings.</p>
+          <strong>Keep a backup</strong><p>Clearing local data can erase your journal. Export a copy in Settings.</p>
+        </div>}
+        {step === 'nickname' && <input autoComplete="off" aria-label="Nickname" maxLength={32}
+          placeholder="Your nickname" value={profile.nickname} onChange={e => change({ nickname: e.target.value })}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) next() }}/>}
+        {step === 'age' && single(ages, 'age')}
+        {step === 'regularity' && single(regularities, 'regularity')}
+        {step === 'goals' && <div className="setup-options setup-goals">
+          {goals.map(([id,label,icon]) => <button key={id} aria-pressed={has(id)} onClick={() => {
+            const selected = id === 'simple' ? profile.goals.filter(x => x !== 'period')
+              : id === 'period' ? profile.goals.filter(x => x !== 'simple') : profile.goals
+            change({ goals: toggle(selected, id) })
+          }}>
+            {icon ? <SoftIcon kind={icon} size={44}/> : <NotebookPen size={36}/>}
+            {label}{has(id) && <Check size={18}/>}
+          </button>)}
+        </div>}
+        {step === 'start' && <>
+          <input type="date" aria-label="Period start" max={history.date} value={start} onChange={e => setStart(e.target.value)}/>
+          {dateError && <p role="alert">Choose today or an earlier date.</p>}
+          <div className="setup-options">{['Today', 'Yesterday'].map((label, i) => {
+            const date = offsetDay(history.date, -i)
+            return <button key={label} aria-pressed={start === date} onClick={() => setStart(date)}>{label}</button>
+          })}</div>
+        </>}
+        {step === 'duration' && <div className="setup-options">
+          {Array.from({ length: 14 }, (_, i) => i + 1).map(n => <button key={n} aria-pressed={profile.duration === n}
+            onClick={() => change({ duration: n })}>{n} {n === 1 ? 'day' : 'days'}</button>)}
+          <button aria-pressed={profile.duration === null} onClick={() => change({ duration: null })}>It varies / unsure</button>
+        </div>}
+        {step === 'symptoms' && <div className="setup-options">
+          {choices.map(({kind,label}) => <button key={kind} aria-pressed={profile.symptoms.includes(kind)}
+            onClick={() => change({ symptoms: toggle(profile.symptoms, kind) })}>{kind.startsWith('discharge_') ? 'Discharge · ' : ''}{label}</button>)}
+        </div>}
+        {review && <div className="setup-summary">
+          {steps.filter(id => summary[id]).map(id => <button key={id} onClick={() => go(id)}>
+            <strong>{summary[id][0]}</strong><span>{summary[id][1] || 'Skipped'}</span><ChevronRight size={16}/>
+          </button>)}
+        </div>}
       </div>
+      <footer className="onboarding-footer">
+        {error && <p role="alert">{error}</p>}
+        {summary[step] && <button className="setup-clear" onClick={() => {
+          if (step === 'start') setStart('')
+          else if (step === 'goals') {
+            change({ goals: [] })
+            return go('summary')
+          } else if (step === 'regularity' && !cycle) {
+            change({ regularity: '' })
+            return go(!editing && !history.periods.length ? 'start' : 'duration')
+          } else if (step === 'symptoms') change({ [step]: [] })
+          else if (step === 'duration') change({ duration: null })
+          else change({ [step]: '' })
+          next()
+        }}>{summary[step][1] ? 'Clear and skip' : 'Skip question'}</button>}
+        <button className="primary onboarding-cta" disabled={step === 'start' && !!dateError}
+          onClick={() => review ? finish(false) : next()}>
+          {review ? editing ? 'Save changes' : canLog && start ? 'Save period start & finish' : 'Finish setup'
+            : step === 'welcome' ? 'Get started' : 'Continue'}
+        </button>
+      </footer>
     </div>
-  )
+  </dialog>
 }

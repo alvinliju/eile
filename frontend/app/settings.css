@@ -727,3 +727,63 @@
 @media (max-width: 900px) {
   .settings .vault-sync-card { padding: 18px; }
 }
+
+.about-eile summary {
+  cursor: pointer;
+  padding-block: 12px;
+  font-weight: 600;
+  color: var(--teal-ink);
+}
+.about-eile p {
+  margin-bottom: 12px;
+  max-width: 62ch;
+  line-height: 1.55;
+}
+
+.view-stack.settings { width: min(100%, 720px); margin-inline: auto; }
+.settings-heading { display: flex; align-items: center; gap: 12px; }
+.settings-heading h1 { margin: 0; overflow-wrap: anywhere; }
+.settings-heading button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  background: var(--side);
+  border-radius: 50%;
+}
+.settings-group { font-size: 15px; color: var(--subtle); margin: 6px 4px 10px; }
+.settings .card.settings-menu { display: block; padding: 0; }
+.settings-link {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 38px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  text-align: left;
+  padding: 15px 18px;
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.settings-link + .settings-link { border-top: 1px solid var(--line); }
+.settings-link small { display: block; color: var(--subtle); font-size: 13px; font-weight: 450; margin-top: 3px; }
+.settings-link > svg { color: var(--subtle); }
+.settings-symbol {
+  width: 38px;
+  height: 38px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  color: var(--teal-ink);
+  background: color-mix(in srgb, var(--teal) 12%, var(--paper));
+}
+.settings-link:nth-child(even) .settings-symbol { background: var(--side); color: var(--ink); }
+.settings-link .switch.on { background: var(--teal); }
+.settings-link:focus-visible { outline-offset: -4px; }
+.settings-link:hover .settings-symbol { background: var(--teal); color: white; }
+@media (max-width: 380px) {
+  .settings-link { gap: 10px; padding: 14px 12px; }
+}

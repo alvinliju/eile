@@ -6,8 +6,8 @@ import type { CatalogCategory, CycleSummary, Observation, Period } from './types
 const recordsKey = 'orbit.periods.v1'
 const observationsKey = 'eile.observations.v1'
 const notesKey = 'eile.notes.v1'
-const categoriesKey = 'eile.categories.v1'
-const estimatesKey = 'eile.estimates.v1'
+export const categoriesKey = 'eile.categories.v1'
+export const estimatesKey = 'eile.estimates.v1'
 const daysKey = 'eile.retention.days'
 const MAX_NOTE_LENGTH = 280
 
@@ -161,7 +161,7 @@ export function readHistory(): ReadHistoryResult {
   }
 }
 
-function checkForChanges(history: Pick<LocalHistory, 'snapshot' | 'obsSnapshot' | 'days'>): void {
+export function checkForChanges(history: Pick<LocalHistory, 'snapshot' | 'obsSnapshot' | 'days'>): void {
   if (
     localStorage.getItem(recordsKey) !== history.snapshot ||
     localStorage.getItem(observationsKey) !== history.obsSnapshot ||
@@ -190,6 +190,15 @@ export function save(
   if (nextNotes !== undefined) {
     writeAllNotes(sanitizeNotes(nextNotes, now, history.days))
   }
+}
+
+// Setup only appends the first start. Leave observations and notes untouched.
+export function saveInitialStart(history: Pick<LocalHistory, 'snapshot' | 'obsSnapshot' | 'days' | 'periods'>, start: string) {
+  checkForChanges(history)
+  if (history.periods.length) throw Error('A period is already recorded.')
+  const periods = validate([{ start }], today(), history.days)
+  if (!periods.length) throw Error('This date falls outside your auto-delete window.')
+  localStorage.setItem(recordsKey, JSON.stringify(periods))
 }
 
 export function saveObservations(

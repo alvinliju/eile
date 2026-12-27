@@ -13,7 +13,8 @@ import {
 import TodayView from './TodayView'
 import Calendar from './Calendar'
 import HistoryView from './HistoryView'
-import DataView from './DataView'
+import { applyProfile } from './profile'
+import DataView, { type SettingsPage } from './DataView'
 import {
   readHistory,
   readShowEstimates,
@@ -94,10 +95,12 @@ function needsOnboarding(history: ReadHistoryResult): boolean {
 
 function App({ initialNightMode }: { initialNightMode: boolean }) {
   const [history, setHistory] = useState<ReadHistoryResult>(readHistory)
+  const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null)
   const [tab, setTab] = useState<TabName>('Today')
   const [selected, select] = useState<string | null>(null)
   const [dialog, open] = useState<DialogState>(null)
   const [editingPeriods, setEditingPeriods] = useState<EditingPeriodsState | null>(null)
+  const [editingProfile, setEditingProfile] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => needsOnboarding(readHistory()))
   const [showEstimates, setEstimates] = useState<boolean>(readShowEstimates)
   const [nightMode, setNightMode] = useState(initialNightMode)
@@ -134,7 +137,8 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
     setEstimates(readShowEstimates())
   }, [])
   const close = () => open(null)
-  const navigate = (name: TabName) => {
+  const navigate = (name: TabName, page: SettingsPage | null = null) => {
+    setSettingsPage(page)
     setEditingPeriods(null)
     if (name === 'Today') select(null)
     setTab(name)
@@ -365,7 +369,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
 
   return (
     <>
-      <header className="mast">
+      <header className="mast" inert={showOnboarding}>
         <div>
           <button className="wordmark" onClick={() => navigate('Today')}>Eile</button>
           <nav aria-label="Main">
@@ -396,7 +400,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
           </div>
         </div>
       </header>
-      <main>
+      <main inert={showOnboarding}>
         {error && <p role="alert">{error}</p>}
         {tab === 'Today' && <TodayView {...shared} nightModeButton={nightModeButton} />}
         {tab === 'Calendar' && (
@@ -441,27 +445,30 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
           </>
         )}
         {tab === 'Settings' && (
-          <>
-            <h1>Settings</h1>
-            <DataView
-              history={appHistory}
-              onReload={reload}
-              showEstimates={showEstimates}
-              onToggleEstimates={shared.toggleEstimates}
-              nightMode={nightMode}
-              onToggleNightMode={toggleNightMode}
-              onOpenOnboarding={() => setShowOnboarding(true)}
-            />
-          </>
+          <DataView
+            page={settingsPage}
+            onPage={setSettingsPage}
+            synced={vaultSynced}
+            onCustomize={() => shared.logDay('customize')}
+            history={appHistory}
+            onReload={reload}
+            showEstimates={showEstimates}
+            onToggleEstimates={shared.toggleEstimates}
+            nightMode={nightMode}
+            onToggleNightMode={toggleNightMode}
+            onOpenOnboarding={() => { setEditingProfile(true); setShowOnboarding(true) }}
+          />
         )}
       </main>
       <Suspense fallback={<span role="status">Opening…</span>}>
         {showOnboarding && (
           <Onboarding
+            editing={editingProfile}
+            onSaveProfile={(profile, start) => applyProfile(appHistory, profile, editingProfile, start)}
             history={appHistory}
             onComplete={() => {
               reload()
-              setEstimates(readShowEstimates())
+              if (!editingProfile) navigate('Calendar')
               setShowOnboarding(false)
             }}
           />

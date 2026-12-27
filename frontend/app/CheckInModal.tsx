@@ -101,7 +101,16 @@ export default function CheckInModal({ history, day, onClose, onReload }: CheckI
   const { observations } = history
   const included = (entry: Observation) => entry.day === day && fields.has(entry.kind)
   const [choices, setChoices] = useState<Set<string>>(() => new Set(observations.filter(included).map(o => o.kind)))
-  const [note, setNote] = useState(() => readNote(day))
+  const [initialChoices] = useState(choices)
+  const [initialNote] = useState(() => readNote(day))
+  const [note, setNote] = useState(initialNote)
+
+  function requestClose() {
+    const changed = note !== initialNote || choices.size !== initialChoices.size ||
+      Array.from(choices).some(kind => !initialChoices.has(kind))
+    if (!changed || window.confirm('Discard this unsaved check-in?')) onClose()
+  }
+
   const [error, setError] = useState('')
   const labels = new Map(history.catalog.flatMap(c => c.items.map(item => [item.kind, item.label] as const)))
 
@@ -132,12 +141,12 @@ export default function CheckInModal({ history, day, onClose, onReload }: CheckI
     <Panel
       title="Daily check-in"
       subtitle={formatDay(day, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
-      onClose={onClose}
+      onClose={requestClose}
       error={error}
       footer={<>
-        <button className="btn-outline" onClick={onClose}>Cancel</button>
+        <button className="btn-outline" onClick={requestClose}>Cancel</button>
         <div className="panel-footer-spacer" />
-        <button className="primary" onClick={save}>Save check-in</button>
+        <button className="primary checkin-save" onClick={save}>Save check-in</button>
       </>}
     >
       <div className="daily-editor checkin-editor">
@@ -220,7 +229,7 @@ export default function CheckInModal({ history, day, onClose, onReload }: CheckI
             type="text"
             className="private-note-input"
             maxLength={280}
-            placeholder="Optional private note for today..."
+            placeholder="Optional private note for this day…"
             value={note}
             onChange={event => setNote(event.target.value)}
           />

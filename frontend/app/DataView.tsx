@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
+  ArrowLeft, ChevronRight, Cloud, HeartHandshake, ShieldCheck, SlidersHorizontal,
   CalendarDays,
   Check,
   Copy,
@@ -9,11 +10,14 @@ import {
   Mail,
   MessageSquareHeart,
   MoonStar,
+  Sprout,
   TimerReset,
   Upload,
   Trash2,
   type LucideIcon,
 } from 'lucide-react'
+import { readPartnerShare } from './partnerShare'
+import { clearProfile, loadProfile } from './profile'
 import Panel from './ui/Panel'
 import SegmentedControl from './ui/SegmentedControl'
 import ConfirmPanel from './ui/ConfirmPanel'
@@ -52,7 +56,22 @@ interface PendingAction {
   action: () => void | Promise<void>
 }
 
+const titles = {
+  profile: 'Personalize Eile',
+  tracking: 'Cycle & tracking',
+  backup: 'Backup & import',
+  privacy: 'Privacy & data',
+  sync: 'Encrypted sync',
+  partner: 'Partner Connect',
+  help: 'Help & about',
+}
+export type SettingsPage = keyof typeof titles
+
 export interface DataViewProps {
+  page: SettingsPage | null
+  onPage: (page: SettingsPage | null) => void
+  onCustomize: () => void
+  synced: boolean
   history: HistoryState
   showEstimates: boolean
   onToggleEstimates: () => void
@@ -80,6 +99,7 @@ function Setting({ icon: Icon, title, detail, className, children }: SettingProp
 }
 
 export default function DataView({
+  page, onPage, onCustomize, synced,
   history,
   showEstimates,
   onToggleEstimates,
@@ -97,6 +117,9 @@ export default function DataView({
   const [feedback, setFeedback] = useState('')
   const [includeEnv, setIncludeEnv] = useState(false)
   const [copiedFeedback, setCopiedFeedback] = useState(false)
+  const profile = loadProfile()
+  const personalized = Boolean(profile.nickname || profile.age || profile.goals.length ||
+    profile.symptoms.length || profile.duration || profile.regularity)
   const submitting = useRef(false)
   const { periods, observations, date } = history
   useEffect(() => setDays(history.days), [history.days])
@@ -189,36 +212,98 @@ export default function DataView({
     })
   }
 
+  const heading = useRef<HTMLHeadingElement>(null)
+  const lastPage = useRef<SettingsPage | null>(null)
+  const scroll = useRef(0)
+  useLayoutEffect(() => {
+    if (page) {
+      lastPage.current = page
+      window.scrollTo(0, 0)
+      heading.current?.focus({ preventScroll: true })
+    } else if (lastPage.current) {
+      document.getElementById('settings-' + lastPage.current)?.focus({ preventScroll: true })
+      window.scrollTo(0, scroll.current)
+    }
+  }, [page])
+
+  function navigate(next: SettingsPage | null) {
+    if (next) scroll.current = window.scrollY
+    setError('')
+    setNote('')
+    setDays(history.days)
+    onPage(next)
+  }
+
+  function row(id: SettingsPage, Icon: LucideIcon, detail: string) {
+    return (
+      <button key={id} id={'settings-' + id} className="settings-link" onClick={() => navigate(id)}>
+        <span className="settings-symbol"><Icon size={20} aria-hidden="true" /></span>
+        <span>{titles[id]}<small>{detail}</small></span>
+        <ChevronRight size={18} aria-hidden="true" />
+      </button>
+    )
+  }
+
   return (
     <div className="view-stack settings">
+      <div className="settings-heading">
+        {page && <button aria-label="Back to settings" onClick={() => navigate(null)}><ArrowLeft size={22} /></button>}
+        <h1 ref={heading} tabIndex={-1}>{page ? titles[page] : 'Settings'}</h1>
+      </div>
       {error && <p role="alert">{error}</p>}
       {note && <p role="status">{note}</p>}
-      <div className="card">
-        <Setting
-          icon={MoonStar}
-          className="night-mode-setting"
-          title="Night mode"
-          detail="Use a darker appearance on this device."
-        >
-          <button
-            type="button"
-            role="switch"
-            aria-label="Night mode"
-            aria-checked={nightMode}
-            className="setting-switch-btn"
-            onClick={onToggleNightMode}
-          >
-            {nightMode ? 'On' : 'Off'}
+      {!page && <>
+        <section aria-label="Preferences" className="card settings-menu">
+          {row('profile', Sprout, personalized ? 'Edit your profile, goals and favorites' : 'Choose what you want to track')}
+          {row('tracking', CalendarDays, 'Calendar estimates ' + (showEstimates ? 'on' : 'off') + ' · Daily log shortcuts')}
+          <button role="switch" aria-label="Night mode" aria-checked={nightMode} className="settings-link" onClick={onToggleNightMode}>
+            <span className="settings-symbol"><MoonStar size={20} aria-hidden="true" /></span>
+            Night mode
             <span className={nightMode ? 'switch on' : 'switch'} aria-hidden="true" />
           </button>
-        </Setting>
-        <Setting
-          icon={HardDrive}
-          title="On this device"
-          detail="Your journal is stored here without encryption. Anyone with access to this browser profile can read it. Clearing site data or losing this device can erase your journal."
-        >
-          <span>{counts(periods, observations)}</span>
-        </Setting>
+        </section>
+        <section aria-labelledby="data-heading">
+          <h2 className="settings-group" id="data-heading">Your data</h2>
+          <div className="card settings-menu">
+            {row('backup', Download, 'Export or restore a journal file')}
+            {row('sync', Cloud, synced ? 'Connected · Manage account' : 'On this device · Set up sync')}
+            {row('privacy', ShieldCheck, history.days ? 'Auto-delete after ' + history.days + ' days' : 'Local storage · Auto-delete off')}
+            {row('partner', HeartHandshake, readPartnerShare() ? 'Manage sharing' : 'Set up private sharing')}
+          </div>
+        </section>
+        <div className="card settings-menu">
+          {row('help', MessageSquareHeart, 'Send feedback · A note from Alvin')}
+        </div>
+      </>}
+      {page === 'profile' && <div className="card">
+        {onOpenOnboarding && (
+          <Setting
+            icon={Sprout}
+            title="Personalize Eile"
+            detail={personalized
+              ? 'Review your goals and favorite symptoms. Your answers stay on this device.'
+              : 'Choose what you want to track. You can skip any question.'}
+          >
+            <button type="button" className="btn-outline" onClick={onOpenOnboarding}>
+              {personalized ? 'Edit preferences' : 'Get started'}
+            </button>
+            {personalized && (
+              <button type="button" className="btn-outline" onClick={() => setPending({
+                title: 'Clear your answers?',
+                message: 'Remove your personal answers and symptom favorites from this device. Your journal, tracking categories and calendar settings will stay.',
+                confirmLabel: 'Clear answers',
+                danger: true,
+                action: () => {
+                  clearProfile(history)
+                  setNote('Personal answers cleared.')
+                  onReload()
+                },
+              })}>Clear answers</button>
+            )}
+          </Setting>
+        )}
+      </div>}
+      {page === 'tracking' && <div className="card">
         <Setting
           icon={CalendarDays}
           title="Calendar estimates"
@@ -236,102 +321,11 @@ export default function DataView({
             <span className={showEstimates ? 'switch on' : 'switch'} aria-hidden="true" />
           </button>
         </Setting>
-      </div>
-
-      <VaultSyncCard onReload={onReload} />
-
-      <PartnerConnectCard history={history} showEstimates={showEstimates} />
-
-      <section className="card feedback-card" aria-label="Write to the engineers">
-        <div className="feedback-head">
-          <span className="feedback-icon" aria-hidden="true"><MessageSquareHeart size={19} /></span>
-          <div>
-            <h2>Write to the engineers</h2>
-            <p>Found a bug, confusing screen, or feature you wish existed? Write straight to the people building Eile.</p>
-          </div>
-        </div>
-
-        <div className="feedback-topics" role="group" aria-label="Feedback topic">
-          {FEEDBACK_TOPICS.map(item => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={topic === item}
-              className={topic === item ? 'feedback-topic active' : 'feedback-topic'}
-              onClick={() => { setTopic(item); setCopiedFeedback(false) }}
-            >
-              {item}
-            </button>
-          ))}
-        </div>
-
-        <textarea
-          className="feedback-textarea"
-          rows={4}
-          maxLength={2000}
-          aria-label="Message to the engineers"
-          placeholder="Tell us what happened or what you'd like to see in Eile…"
-          value={feedback}
-          onChange={e => { setFeedback(e.target.value); setCopiedFeedback(false) }}
-        />
-
-        <label className="feedback-check">
-          <input
-            type="checkbox"
-            checked={includeEnv}
-            onChange={e => setIncludeEnv(e.target.checked)}
-          />
-          <span>Include screen size &amp; browser info (never includes your cycle data)</span>
-        </label>
-
-        <div className="feedback-actions">
-          <a
-            className={`primary feedback-send${!feedback.trim() ? ' is-empty' : ''}`}
-            href={(() => {
-              const subject = `[Eile · ${topic}]`
-              const envBlock = includeEnv
-                ? `\n\n---\nViewport: ${window.innerWidth}x${window.innerHeight}\nBrowser: ${navigator.userAgent}`
-                : ''
-              const body = (feedback.trim() || 'Hi Eile team,\n\n') + envBlock
-              return `mailto:${ENGINEER_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
-            })()}
-          >
-            <Mail size={16} /> Send email
-          </a>
-          <button
-            type="button"
-            className="btn-outline"
-            onClick={async () => {
-              const envBlock = includeEnv
-                ? `\n\n---\nViewport: ${window.innerWidth}x${window.innerHeight}\nBrowser: ${navigator.userAgent}`
-                : ''
-              const formatted = `To: ${ENGINEER_EMAIL}\nSubject: [Eile · ${topic}]\n\n${feedback.trim()}${envBlock}`
-              try {
-                await navigator.clipboard.writeText(formatted)
-                setCopiedFeedback(true)
-                setTimeout(() => setCopiedFeedback(false), 2400)
-              } catch {
-                setError(`Copy unavailable. You can email ${ENGINEER_EMAIL} directly.`)
-              }
-            }}
-          >
-            {copiedFeedback ? <Check size={15} /> : <Copy size={15} />}
-            {copiedFeedback ? 'Copied' : 'Copy message'}
-          </button>
-        </div>
-
-        <small className="feedback-privacy">
-          <Lock size={12} aria-hidden="true" />
-          Sends via your own mail app to {ENGINEER_EMAIL}. Your cycle logs and private notes are never attached.
-        </small>
-        {onOpenOnboarding && (
-          <button type="button" className="btn-outline" onClick={onOpenOnboarding}>
-            Read the founder’s note &amp; intro
-          </button>
-        )}
-      </section>
-
-      <div className="card">
+        <Setting icon={SlidersHorizontal} title="Daily log shortcuts" detail="Show your preferred categories first. All categories stay available.">
+          <button className="btn-outline" onClick={onCustomize}>Choose categories</button>
+        </Setting>
+      </div>}
+      {page === 'backup' && <div className="card">
         <Setting
           icon={Download}
           title="Export and import"
@@ -355,6 +349,16 @@ export default function DataView({
             <input type="file" accept=".json,application/json" disabled={busy} onChange={handleImportFile} />
           </label>
         </Setting>
+      </div>}
+      {page === 'privacy' && <>
+        <div className="card">
+        <Setting
+          icon={HardDrive}
+          title="On this device"
+          detail="Your journal is stored here without encryption. Anyone with access to this browser profile can read it. Clearing site data or losing this device can erase your journal."
+        >
+          <span>{counts(periods, observations)}</span>
+        </Setting>
         <Setting
           icon={TimerReset}
           title="Auto-delete"
@@ -367,6 +371,8 @@ export default function DataView({
             </button>
           )}
         </Setting>
+        </div>
+        <div className="card">
         <Setting icon={Trash2} title="Erase journal" detail="Review your periods and daily logs before deleting them.">
           <button
             type="button"
@@ -377,7 +383,101 @@ export default function DataView({
             Erase journal
           </button>
         </Setting>
-      </div>
+        </div>
+      </>}
+      {page === 'sync' && <VaultSyncCard onReload={onReload} />}
+      {page === 'partner' && <PartnerConnectCard history={history} showEstimates={showEstimates} />}
+      {page === 'help' && (
+        <section className="card feedback-card" aria-label="Write to the engineers">
+          <div className="feedback-head">
+            <span className="feedback-icon" aria-hidden="true"><MessageSquareHeart size={19} /></span>
+            <div>
+              <h2>Write to the engineers</h2>
+              <p>Found a bug, confusing screen, or feature you wish existed? Write straight to the people building Eile.</p>
+            </div>
+          </div>
+
+          <div className="feedback-topics" role="group" aria-label="Feedback topic">
+            {FEEDBACK_TOPICS.map(item => (
+              <button
+                key={item}
+                type="button"
+                aria-pressed={topic === item}
+                className={topic === item ? 'feedback-topic active' : 'feedback-topic'}
+                onClick={() => { setTopic(item); setCopiedFeedback(false) }}
+              >
+                {item}
+              </button>
+            ))}
+          </div>
+
+          <textarea
+            className="feedback-textarea"
+            rows={4}
+            maxLength={2000}
+            aria-label="Message to the engineers"
+            placeholder="Tell us what happened or what you'd like to see in Eile…"
+            value={feedback}
+            onChange={e => { setFeedback(e.target.value); setCopiedFeedback(false) }}
+          />
+
+          <label className="feedback-check">
+            <input
+              type="checkbox"
+              checked={includeEnv}
+              onChange={e => setIncludeEnv(e.target.checked)}
+            />
+            <span>Include screen size &amp; browser info (never includes your cycle data)</span>
+          </label>
+
+          <div className="feedback-actions">
+            <a
+              className={`primary feedback-send${!feedback.trim() ? ' is-empty' : ''}`}
+              href={(() => {
+                const subject = `[Eile · ${topic}]`
+                const envBlock = includeEnv
+                  ? `\n\n---\nViewport: ${window.innerWidth}x${window.innerHeight}\nBrowser: ${navigator.userAgent}`
+                  : ''
+                const body = (feedback.trim() || 'Hi Eile team,\n\n') + envBlock
+                return `mailto:${ENGINEER_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
+              })()}
+            >
+              <Mail size={16} /> Send email
+            </a>
+            <button
+              type="button"
+              className="btn-outline"
+              onClick={async () => {
+                const envBlock = includeEnv
+                  ? `\n\n---\nViewport: ${window.innerWidth}x${window.innerHeight}\nBrowser: ${navigator.userAgent}`
+                  : ''
+                const formatted = `To: ${ENGINEER_EMAIL}\nSubject: [Eile · ${topic}]\n\n${feedback.trim()}${envBlock}`
+                try {
+                  await navigator.clipboard.writeText(formatted)
+                  setCopiedFeedback(true)
+                  setTimeout(() => setCopiedFeedback(false), 2400)
+                } catch {
+                  setError(`Copy unavailable. You can email ${ENGINEER_EMAIL} directly.`)
+                }
+              }}
+            >
+              {copiedFeedback ? <Check size={15} /> : <Copy size={15} />}
+              {copiedFeedback ? 'Copied' : 'Copy message'}
+            </button>
+          </div>
+
+          <small className="feedback-privacy">
+            <Lock size={12} aria-hidden="true" />
+            Sends via your own mail app to {ENGINEER_EMAIL}. Your cycle logs and private notes are never attached.
+          </small>
+          <details className="about-eile">
+            <summary>About Eile · A note from Alvin</summary>
+            <p>Hi. I’m Alvin. Nobody should have to pay a subscription just to track their own cycle, or trust third parties with their most sensitive health data.</p>
+            <p>All my life I’ve built things that nobody really needed. This is different, and worth all the effort.</p>
+            <p>Thank you for trusting Eile on your device.</p>
+          </details>
+        </section>
+      )}
 
       {pending && (
         <Panel title={pending.title} busy={busy} onClose={() => setPending(null)}>
