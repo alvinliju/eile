@@ -19,6 +19,7 @@ import {
 import { readPartnerShare } from './partnerShare'
 import { clearProfile, loadProfile } from './profile'
 import Panel from './ui/Panel'
+import { useAndroidBackAction } from './androidBack'
 import SegmentedControl from './ui/SegmentedControl'
 import ConfirmPanel from './ui/ConfirmPanel'
 import PartnerConnectCard from './PartnerConnectCard'
@@ -233,6 +234,8 @@ export default function DataView({
     setDays(history.days)
     onPage(next)
   }
+
+  useAndroidBackAction(Boolean(page), () => navigate(null), 'screen')
 
   function row(id: SettingsPage, Icon: LucideIcon, detail: string) {
     return (

@@ -1,6 +1,7 @@
 import { useRef, type ReactNode, type Ref } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { X } from 'lucide-react'
+import { useAndroidBackAction } from '../androidBack'
 
 export interface PanelProps {
   title: ReactNode
@@ -9,6 +10,7 @@ export interface PanelProps {
   busy?: boolean
   error?: string
   onClose?: () => void
+  onBack?: () => void
   footer?: ReactNode
   contentRef?: Ref<HTMLDivElement>
   children?: ReactNode
@@ -25,11 +27,13 @@ export default function Panel({
   busy = false,
   error = '',
   onClose,
+  onBack = onClose,
   footer,
   contentRef,
   children,
 }: PanelProps) {
   const trigger = useRef<Element | null>(document.activeElement)
+  useAndroidBackAction(open, () => { if (!busy) onBack?.() })
 
   return (
     <Dialog.Root open={open} onOpenChange={next => { if (!next && !busy) onClose?.() }}>

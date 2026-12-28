@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowLeft, Check, ChevronRight, LockKeyhole, NotebookPen } from 'lucide-react'
+import { useAndroidBackAction } from './androidBack'
 import SoftIcon from './SoftIcons'
 import { DEFAULT_CATALOG } from './catalog'
 import { offsetDay, validDate } from './dates'
@@ -41,11 +42,12 @@ function Bloom() {
 export interface OnboardingProps {
   history: HistoryState
   onComplete: () => void
+  onCancel: () => void
   editing?: boolean
   onSaveProfile: (p: Profile, start?: string) => void
 }
 
-export default function Onboarding({ history, onComplete, editing = false, onSaveProfile }: OnboardingProps) {
+export default function Onboarding({ history, onComplete, onCancel, editing = false, onSaveProfile }: OnboardingProps) {
   const [profile, setProfile] = useState<Profile>(loadProfile)
   const [start, setStart] = useState('')
   const [error, setError] = useState('')
@@ -84,6 +86,11 @@ export default function Onboarding({ history, onComplete, editing = false, onSav
   useLayoutEffect(() => { title.current?.focus({ preventScroll: true }) }, [step])
   const change = (patch: Partial<Profile>) => setProfile(p => ({ ...p, ...patch }))
   const go = (next: string) => { setError(''); setStep(next) }
+  const goBack = () => {
+    if (index > 0) go(steps[index - 1])
+    else onCancel()
+  }
+  useAndroidBackAction(true, goBack)
   const nickname = profile.nickname.trim()
   const dateError = start && (!validDate(start) || start > history.date)
   const screens: Record<string, [string, string]> = {
@@ -134,10 +141,10 @@ export default function Onboarding({ history, onComplete, editing = false, onSav
   const review = step === 'summary'
   const next = () => go(steps[index + 1])
   return <dialog className="onboarding-shell" ref={dialog} aria-labelledby="setup-title"
-    onCancel={e => { e.preventDefault(); if (index) go(steps[index - 1]); else if (editing) onComplete() }}>
+    onCancel={e => { e.preventDefault(); if (index || editing) goBack() }}>
     <div className="onboarding-card">
       <header className="onboarding-top">
-        {index ? <button className="onboarding-back" aria-label="Previous step" onClick={() => go(steps[index - 1])}><ArrowLeft size={20}/></button>
+        {index ? <button className="onboarding-back" aria-label="Previous step" onClick={goBack}><ArrowLeft size={20}/></button>
           : <span className="onboarding-brand">Eile</span>}
         <progress aria-label="Setup progress" value={index + 1} max={steps.length}/>
         <button className="onboarding-skip" onClick={() => finish(true)}>{editing ? 'Cancel' : 'Skip setup'}</button>

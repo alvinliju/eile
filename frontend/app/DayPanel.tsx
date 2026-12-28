@@ -381,6 +381,13 @@ export default function DayPanel({
     onClose()
   }
 
+  function handleBack() {
+    if (!showAll) return handleClose()
+    setShowAll(false)
+    setQuery('')
+    setLoggedOnly(false)
+  }
+
   function toggleCategory(id: string) {
     const next = enabledCategories.includes(id)
       ? enabledCategories.filter(c => c !== id)
@@ -391,7 +398,7 @@ export default function DayPanel({
   const noteDirty = note.trim() !== savedNote
 
   return (
-    <Panel title={title} subtitle={subtitle} onClose={handleClose} footer={<>
+    <Panel title={title} subtitle={subtitle} onClose={handleClose} onBack={handleBack} footer={<>
       {scopedCats && entries.some(inFocus) && !scopedCats.some(c => c.items.some(i => i.type === 'number')) &&
         <button className="danger-ghost" onClick={() =>
           window.confirm('Clear the logged entries in this category for ' + formatDay(day, { month: 'long', day: 'numeric' }) + '?') &&

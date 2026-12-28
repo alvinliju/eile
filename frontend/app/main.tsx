@@ -1,5 +1,6 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { AndroidBackContext, useAndroidBack } from './androidBack'
 import {
   ChartNoAxesColumn,
   CalendarDays,
@@ -144,6 +145,32 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
     setTab(name)
     window.scrollTo(0, 0)
   }
+  function closePeriodEditor() {
+    setEditingPeriods(null)
+    if (editingPeriods && editingPeriods.returnTab !== 'Calendar') setTab(editingPeriods.returnTab)
+  }
+
+  function closePartnerView() {
+    if (window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+    setPartnerLink(null)
+  }
+
+  const registerBackAction = useAndroidBack(() => {
+    if (partnerLink) {
+      closePartnerView()
+      return true
+    }
+    if (isHistoryError(history)) return false
+    if (editingPeriods) {
+      closePeriodEditor()
+      return true
+    }
+    if (tab === 'Today') return false
+    navigate('Today')
+    return true
+  }, !partnerLink && !isHistoryError(history) && Boolean(dialog || showOnboarding))
 
   function toggleNightMode() {
     const enabled = !nightMode
@@ -315,12 +342,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
         <PartnerReader
           id={partnerLink.id}
           shareKey={partnerLink.key}
-          onClose={() => {
-            if (window.location.hash) {
-              window.history.replaceState(null, '', window.location.pathname + window.location.search)
-            }
-            setPartnerLink(null)
-          }}
+          onClose={closePartnerView}
         />
       </Suspense>
     )
@@ -368,7 +390,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
   )
 
   return (
-    <>
+    <AndroidBackContext.Provider value={registerBackAction}>
       <header className="mast" inert={showOnboarding}>
         <div>
           <button className="wordmark" onClick={() => navigate('Today')}>Eile</button>
@@ -408,16 +430,10 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
             key={history.snapshot}
             {...shared}
             editingPeriods={Boolean(editingPeriods)}
-            onCancelEditPeriods={() => {
-              const ret = editingPeriods?.returnTab
-              setEditingPeriods(null)
-              if (ret && ret !== 'Calendar') setTab(ret)
-            }}
+            onCancelEditPeriods={closePeriodEditor}
             onSavedPeriods={() => {
               reload()
-              const ret = editingPeriods?.returnTab
-              setEditingPeriods(null)
-              if (ret && ret !== 'Calendar') setTab(ret)
+              closePeriodEditor()
             }}
           />
         )}
@@ -466,6 +482,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
             editing={editingProfile}
             onSaveProfile={(profile, start) => applyProfile(appHistory, profile, editingProfile, start)}
             history={appHistory}
+            onCancel={() => setShowOnboarding(false)}
             onComplete={() => {
               reload()
               if (!editingProfile) navigate('Calendar')
@@ -497,7 +514,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
           />
         )}
       </Suspense>
-    </>
+    </AndroidBackContext.Provider>
   )
 }
 
