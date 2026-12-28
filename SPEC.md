@@ -17,6 +17,10 @@ Eile is a free, open-source, self-hostable period-tracking server and calendar. 
 
 The phone layout puts the ring above daily logging. The mode menu controls the same calendar estimates preference as Settings. Dismissing the local backup reminder saves only the preference in `eile.hideBackupTip`. A sample cycle is explicitly labeled and never written. Completed cycles use observed boundaries. The current ring uses a labeled estimate when available, and stops scaling when the estimate passes. Estimated dates disappear when disabled. Today and Insights show non-diagnostic cycle reference cards (`21–35` day cycle, `2–7` day period, `≤7` day variation), recent cycle dot strips, and local-only multi-cycle symptom & mood pattern cards that visually distinguish unlogged gaps from logged days. The printable appointment preview includes up to six recent cycles, a visual cross-cycle timeline with gaps marked, and opt-in toggles for physical symptoms (on by default), moods (off by default), and personal notes (off by default). Missing logs are not symptom-free days. Copy and print use the same selection.
 
+### Learn library
+
+Today ends with a Health library card with a featured guide and key points. The featured guide rotates through the library in order, advancing once per local calendar day. **View all topics** opens a full-screen library with preview cards for periods, symptoms, contraception, and finding care. Each card includes key points, the source, and a **Read full guide** button that opens an original article bundled with Eile for offline reading. Each article links to its sources. When a clinical review is complete, the article shows the reviewer and date. Eile keeps no reading history.
+
 ## 2. Data Model
 
 ### Civil Dates & Validation

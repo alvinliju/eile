@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AndroidBackContext, useAndroidBack } from './androidBack'
 import {
@@ -12,6 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import TodayView from './TodayView'
+import { LearnView, type LearnPage, type OpenLearn } from './LearnCard'
 import Calendar from './Calendar'
 import HistoryView from './HistoryView'
 import { applyProfile } from './profile'
@@ -99,6 +100,8 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
   const [history, setHistory] = useState<ReadHistoryResult>(readHistory)
   const [settingsPage, setSettingsPage] = useState<SettingsPage | null>(null)
   const [tab, setTab] = useState<TabName>('Today')
+  const [learnPage, setLearnPage] = useState<LearnPage | null>(null)
+  const learnReturn = useRef<{ triggerId: string; scroll: number } | null>(null)
   const [selected, select] = useState<string | null>(null)
   const [dialog, open] = useState<DialogState>(null)
   const [editingPeriods, setEditingPeriods] = useState<EditingPeriodsState | null>(null)
@@ -144,12 +147,29 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
     setEstimates(readShowEstimates())
   }, [])
   const close = () => open(null)
+  const openLearn: OpenLearn = (page, triggerId) => {
+    learnReturn.current = { triggerId, scroll: window.scrollY }
+    setLearnPage(page)
+  }
+  useLayoutEffect(() => {
+    if (!learnPage && learnReturn.current) {
+      const { triggerId, scroll } = learnReturn.current
+      learnReturn.current = null
+      document.getElementById(triggerId)?.focus({ preventScroll: true })
+      window.scrollTo(0, scroll)
+    }
+  }, [learnPage])
+  function closeLearnPage() {
+    setLearnPage(learnPage !== 'topics' && learnPage?.fromTopics ? 'topics' : null)
+  }
   function showSaveNotice(message: string) {
     if (saveNoticeTimer.current) clearTimeout(saveNoticeTimer.current)
     setSaveNotice(message)
     saveNoticeTimer.current = setTimeout(() => setSaveNotice(''), SAVE_NOTICE_DURATION)
   }
   const navigate = (name: TabName, page: SettingsPage | null = null) => {
+    learnReturn.current = null
+    setLearnPage(null)
     setSettingsPage(page)
     setEditingPeriods(null)
     if (name === 'Today') select(null)
@@ -176,6 +196,10 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
     if (isHistoryError(history)) return false
     if (editingPeriods) {
       closePeriodEditor()
+      return true
+    }
+    if (learnPage) {
+      closeLearnPage()
       return true
     }
     if (tab === 'Today') return false
@@ -435,7 +459,11 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
       </header>
       <main inert={showOnboarding}>
         {error && <p role="alert">{error}</p>}
-        {tab === 'Today' && <TodayView {...shared} nightModeButton={nightModeButton} />}
+        {tab === 'Today' && (learnPage ? (
+          <LearnView page={learnPage} onPage={setLearnPage} onBack={closeLearnPage} />
+        ) : (
+          <TodayView {...shared} nightModeButton={nightModeButton} openLearn={openLearn} />
+        ))}
         {tab === 'Calendar' && (
           <Calendar
             key={history.snapshot}

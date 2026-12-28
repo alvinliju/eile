@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { AlignJustify, Check, ChevronDown, Activity, ChevronLeft, ChevronRight, Droplet, Heart, Moon, Pill, Plus, Smile, Sparkles, Thermometer, Waves } from 'lucide-react'
 import CycleRing from './CycleRing'
+import LearnCard, { type OpenLearn } from './LearnCard'
 import SoftIcon from './SoftIcons'
 import { formatDay, offsetDay, daysBetween } from './dates'
 import { computeCycleEstimates, computeCycleInsights, getCycleFertileWindow, getDayState, type DayIndexEntry } from './dayIndex'
@@ -260,6 +261,7 @@ export interface TodayViewProps {
   toggleEstimates: () => void
   nightModeButton: ReactNode
   checkIn: () => void
+  openLearn: OpenLearn
 }
 
 void icons
@@ -411,5 +413,6 @@ export default function TodayView(props: TodayViewProps) {
         </button>
       </section>
     </div>}
+    <LearnCard date={date} onOpen={props.openLearn} />
   </>
 }

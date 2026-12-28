@@ -1,0 +1,119 @@
+.learn-card {
+  display: grid;
+  gap: 10px;
+}
+
+.learn-card .section-title button {
+  min-height: 44px;
+}
+
+.learn-preview-title {
+  font-size: 1rem;
+  letter-spacing: -.02em;
+}
+
+.learn-points {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding-inline-start: 18px;
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.learn-points li::marker {
+  color: var(--subtle);
+}
+
+.learn-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.learn-guide-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  color: var(--teal-ink);
+  text-decoration: none;
+}
+
+.learn-guide-link:hover {
+  background: var(--night-hover, #f2f1ec);
+}
+
+.learn-view {
+  width: min(100%, 720px);
+  margin-inline: auto;
+}
+
+.learn-view-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.learn-view-heading button {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--side);
+}
+
+.learn-view-heading h1 {
+  overflow-wrap: anywhere;
+}
+
+.learn-topic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 12px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.learn-topic-grid .learn-card {
+  height: 100%;
+  grid-template-rows: auto auto 1fr auto;
+}
+
+.learn-reader {
+  display: grid;
+  gap: 16px;
+  line-height: 1.5;
+}
+
+.learn-article-image {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 2;
+  object-fit: cover;
+  border-radius: 12px;
+}
+
+.learn-reader section {
+  display: grid;
+  gap: 4px;
+}
+
+.learn-reader h2 {
+  font-size: 1rem;
+}
+
+.learn-source {
+  color: var(--teal-ink);
+  overflow-wrap: anywhere;
+}
+
+.learn-source svg {
+  vertical-align: middle;
+}
