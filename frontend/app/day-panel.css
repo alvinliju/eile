@@ -1045,6 +1045,7 @@
 .panel-footer .daily-feedback {
   display: block;
   flex: 1 0 100%;
+  min-height: 1lh;
   order: -1;
   text-align: center;
 }

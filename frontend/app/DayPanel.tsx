@@ -291,6 +291,9 @@ export default function DayPanel({
         .filter(c => c.items.length)
     : matching
   const scopedCats = bundleCats ?? (focused ? [focused] : null)
+  const showQuickLog = !scopedCats && !filter && !loggedOnly
+  const showSelectionHint = !showQuickLog && visible.some(c => c.items.some(item => item.type !== 'number'))
+  const selectionHint = 'Selections save automatically'
   const inFocus = (entry: Observation) => Boolean(entry.day === day && scopedCats?.some(c => c.items.some(i => i.kind === entry.kind)))
 
   useEffect(() => {
@@ -352,7 +355,7 @@ export default function DayPanel({
     }
   }
 
-  function changeEntry(kind: string, value: number | null | undefined): boolean {
+  function changeEntry({ kind, label }: Pick<CatalogItem, 'kind' | 'label'>, value: number | null | undefined): boolean {
     const next = observations.filter(o => {
       if (o.day !== day) return true
       if (value !== null && intensity.has(kind) && intensity.has(o.kind)) return false
@@ -361,7 +364,7 @@ export default function DayPanel({
     if (value !== null) {
       next.push(value === undefined ? { day, kind } : { day, kind, value })
     }
-    return commit(() => saveObservations(history, next), value === null ? 'Entry removed' : 'Saved on this device')
+    return commit(() => saveObservations(history, next), value === null ? `${label} removed` : `${label} saved`)
   }
 
   function persistNote() {
@@ -409,7 +412,7 @@ export default function DayPanel({
       )}
       <div className="panel-footer-spacer" />
       <small className={error ? 'daily-feedback panel-error' : 'daily-feedback'} role={error ? 'alert' : 'status'}>
-        {error || notice || (!customize && 'Selections save automatically')}
+        {error || notice}
       </small>
       <button className="primary day-panel-done" onClick={handleClose}>Done</button>
     </>}>
@@ -495,11 +498,11 @@ export default function DayPanel({
               value={query} onChange={event => setQuery(event.target.value)} />
           </label>}
 
-          {!scopedCats && !filter && !loggedOnly && (
+          {showQuickLog && (
             <section className="quick-feelings-card" aria-label="Quick log">
               <div className="quick-feelings-head">
                 <h3>{day === history.date ? 'How are you feeling?' : 'How did you feel?'}</h3>
-                <small>One-tap quick log</small>
+                <small>{selectionHint}</small>
               </div>
               <div className="quick-feelings-grid">
                 {quickFeelings.map(item => {
@@ -511,7 +514,7 @@ export default function DayPanel({
                       type="button"
                       aria-pressed={active}
                       className={`quick-feeling-btn ${item.tone}${active ? ' active' : ''}`}
-                      onClick={() => changeEntry(item.kind, active ? null : undefined)}
+                      onClick={() => changeEntry(item, active ? null : undefined)}
                     >
                       <span className="quick-feeling-circle" aria-hidden="true">
                         {hasSoftIcon(item.kind) ? <SoftIcon kind={item.kind} size={32} /> : <Icon size={19} />}
@@ -552,9 +555,11 @@ export default function DayPanel({
             </section>
           )}
 
+          {showSelectionHint && <small>{selectionHint}</small>}
           {!visible.length && <p className="empty-note" role="status">{filter ? 'No matches. Try another search.' : 'No entries for this day. Choose All categories to log one.'}</p>}
           {visible.map(c => {
             const useTiles = TILE_CATEGORIES.has(c.id)
+            const hint = showQuickLog && c.id === 'symptoms' ? selectionHint : c.hint
             const hasGroups = c.items.some(item => item.group)
             const sections: Array<[string, CatalogItem[]]> = hasGroups
               ? Array.from(
@@ -571,7 +576,7 @@ export default function DayPanel({
                 {!focused && (
                   <div className="cat-group-head">
                     <h3>{c.label}</h3>
-                    {c.hint && <small>{c.hint}</small>}
+                    {hint && <small>{hint}</small>}
                   </div>
                 )}
                 {c.id === 'flow' && <small>Choose one flow level. Spotting and clots can be logged separately.</small>}
@@ -596,7 +601,7 @@ export default function DayPanel({
                               else next[key] = value
                               return next
                             })}
-                            onChange={value => changeEntry(item.kind, value)} />
+                            onChange={value => changeEntry(item, value)} />
                         }
                         if (useTiles) {
                           const tone = getTileTone(c.id, item.kind)
@@ -607,7 +612,7 @@ export default function DayPanel({
                               type="button"
                               aria-pressed={Boolean(entry)}
                               className={`obs-tile ${tone}${soft ? ' has-soft' : ''}${entry ? ' active' : ''}`}
-                              onClick={() => changeEntry(item.kind, entry ? null : undefined)}
+                              onClick={() => changeEntry(item, entry ? null : undefined)}
                             >
                               <span className="obs-tile-box" aria-hidden="true">
                                 {soft
@@ -627,7 +632,7 @@ export default function DayPanel({
                         return (
                           <button key={item.kind} type="button" aria-pressed={Boolean(entry)}
                             className={`obs-chip tinted-chip${entry ? ' active' : ''}`}
-                            onClick={() => changeEntry(item.kind, entry ? null : undefined)}>
+                            onClick={() => changeEntry(item, entry ? null : undefined)}>
                             {entry
                               ? <Check size={16} strokeWidth={2.4} aria-hidden="true" />
                               : softChip
