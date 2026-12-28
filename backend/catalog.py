@@ -12,6 +12,10 @@ OBSERVATION_CATEGORIES = [
             {"kind": "flow_heavy", "label": "Heavy"},
             {"kind": "spotting", "label": "Spotting"},
             {"kind": "blood_clots", "label": "Blood clots"},
+            {"kind": "blood_clots_none", "label": "Blood clots: None"},
+            {"kind": "blood_clots_unknown", "label": "Blood clots: Not sure"},
+            {"kind": "blood_clot_size_mm", "label": "Approximate largest clot", "type": "number", "min": 1, "max": 300, "unit": "mm"},
+            {"kind": "blood_clot_count", "label": "Approximate clot count", "type": "number", "min": 1, "max": 500},
         ],
     },
     {

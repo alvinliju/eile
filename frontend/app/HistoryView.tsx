@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import SegmentedControl from './ui/SegmentedControl'
 import { DEFAULT_CATALOG, formatObservation } from './catalog'
+import { clotLogLabel, isClotKind } from './clotLog'
 import './insights.css'
 import { daysBetween } from './dates'
 import {
@@ -725,6 +726,19 @@ export default function HistoryView({
     const allLoggedDays = new Set(observations.map(o => o.day))
     const selectedDays = new Set(selectedObs.map(o => o.day))
     const recent6 = allCycles.slice(0, 6)
+    const clotDays = new Map<string, Observation[]>()
+    const earliest = recent6.at(-1)?.start
+    if (includeSymptoms) {
+      for (const entry of observations) {
+        if (!isClotKind(entry.kind) || entry.day > date || (earliest && entry.day < earliest)) continue
+        const entries = clotDays.get(entry.day) ?? []
+        entries.push(entry)
+        clotDays.set(entry.day, entries)
+      }
+    }
+    const clotEntries = Array.from(clotDays, ([day, entries]) => ({ day, label: clotLogLabel(entries) }))
+      .filter(entry => entry.label !== null)
+      .sort((a, b) => b.day.localeCompare(a.day))
 
     const rows = recent6.map(cycle => {
       const entries = selectedObs.filter(o => o.day >= cycle.start && o.day <= cycle.cycleEnd)
@@ -797,6 +811,10 @@ export default function HistoryView({
       }
       if (note) textLines.push(note)
     }
+    if (clotEntries.length) {
+      textLines.push('', 'Blood clots')
+      for (const { day, label } of clotEntries) textLines.push(`${day}: ${label}`)
+    }
     if (includeNotes) {
       textLines.push('')
       textLines.push('Personal notes:')
@@ -813,6 +831,7 @@ export default function HistoryView({
       rows,
       note,
       noteEntries,
+      clotEntries,
       showDetailsCol,
       text: textLines.join('\n'),
     }
@@ -1129,7 +1148,7 @@ export default function HistoryView({
                 setCopied(false)
               }}
             />
-            Include physical symptoms
+            Include physical symptoms and blood clots
           </label>
           <label className="report-option">
             <input
@@ -1200,6 +1219,17 @@ export default function HistoryView({
               </table>
               {report.note && <small>{report.note}</small>}
             </>
+          )}
+
+          {report.clotEntries.length > 0 && (
+            <div className="report-notes">
+              <h3>Blood clots</h3>
+              <ul>
+                {report.clotEntries.map(({ day, label }) => (
+                  <li key={day}><strong>{day}</strong> — {label}</li>
+                ))}
+              </ul>
+            </div>
           )}
 
           {includeNotes && (

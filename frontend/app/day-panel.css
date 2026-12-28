@@ -3,6 +3,13 @@
   gap: 18px;
 }
 
+.clot-log {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+
+.clot-clear { justify-self: start; }
+
 .daily-editor .obs-chip {
   min-height: 40px;
   font-size: 13.5px;

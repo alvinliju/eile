@@ -1,5 +1,6 @@
 import { daysBetween } from './dates'
 import { DEFAULT_CATALOG, defaultKindLabels } from './catalog'
+import { isClotKind } from './clotLog'
 import type { CatalogCategory, CatalogItem, CycleSummary, Observation, Period } from './types'
 
 export const OBSERVATION_KINDS: CatalogItem[] = DEFAULT_CATALOG.flatMap(cat => cat.items)
@@ -570,6 +571,7 @@ export function computeFineGrainedInsights(
   const byKind = new Map<string, { kind: string; count: number; cycleDays: number[] }>()
   const bbtSeries: BbtPoint[] = []
   for (const obs of observations) {
+    if (isClotKind(obs.kind)) continue
     if (obs.kind === 'bbt_c' && obs.value != null) {
       bbtSeries.push({ day: obs.day, value: obs.value, cycleDay: cycleDayFor(obs.day) })
       continue

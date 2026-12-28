@@ -4,6 +4,7 @@ import { today, validDate } from './dates'
 import { clearPartnerShare, readPartnerShare, savePartnerShare } from './partnerShare'
 import { readHistory, readShowEstimates, writeLocalVaultData } from './storage'
 import type { Observation, PartnerShareRecord, Period } from './types'
+import { isClotKind, mergeClotEntries } from './clotLog'
 
 export const VAULT_SYNC_STORAGE_KEY = 'eile.vaultSync.v1'
 export const VAULT_SYNC_EVENT = 'eile:vault-sync-change'
@@ -16,6 +17,7 @@ export interface VaultSyncState {
   vaultKey: string
   revision: number
   lastSyncedAt: number | string | null
+  syncedClotEntries?: Observation[]
 }
 
 export interface VaultSnapshot {
@@ -116,6 +118,11 @@ export function readVaultSyncState(): VaultSyncState | null {
       vaultKey: parsed.vaultKey,
       revision: parsed.revision,
       lastSyncedAt: parsed.lastSyncedAt ?? null,
+      ...(Array.isArray(parsed.syncedClotEntries) ? {
+        syncedClotEntries: parsed.syncedClotEntries
+          .map(cleanObservation)
+          .filter((entry): entry is Observation => entry !== null && isClotKind(entry.kind)),
+      } : {}),
     }
   } catch {
     return null
@@ -272,7 +279,9 @@ function resolveNonOverlappingPeriods(
   return kept.map(k => k.period)
 }
 
-export function mergeVaultSnapshots(localRaw: VaultSnapshot, remoteRaw: VaultSnapshot): VaultSnapshot {
+export function mergeVaultSnapshots(
+  localRaw: VaultSnapshot, remoteRaw: VaultSnapshot, syncedClotEntries?: Observation[],
+): VaultSnapshot {
   const local = normalizeSnapshot(localRaw)
   const remote = normalizeSnapshot(remoteRaw)
   const localIsNewer = local.updatedAt >= remote.updatedAt
@@ -307,9 +316,10 @@ export function mergeVaultSnapshots(localRaw: VaultSnapshot, remoteRaw: VaultSna
   const obsMap = new Map<string, Observation>()
   const firstObs = localIsNewer ? remote.observations : local.observations
   const secondObs = localIsNewer ? local.observations : remote.observations
-  for (const o of firstObs) obsMap.set(`${o.day}|${o.kind}`, o)
-  for (const o of secondObs) obsMap.set(`${o.day}|${o.kind}`, o)
-  const observations = Array.from(obsMap.values()).sort(
+  for (const o of firstObs) if (!isClotKind(o.kind)) obsMap.set(`${o.day}|${o.kind}`, o)
+  for (const o of secondObs) if (!isClotKind(o.kind)) obsMap.set(`${o.day}|${o.kind}`, o)
+  const clots = mergeClotEntries(local.observations, remote.observations, localIsNewer, syncedClotEntries)
+  const observations = [...obsMap.values(), ...clots].sort(
     (a, b) => b.day.localeCompare(a.day) || a.kind.localeCompare(b.kind),
   )
 
@@ -664,6 +674,7 @@ export async function initializeVault(
     vaultKey,
     revision: data.revision,
     lastSyncedAt: data.updated_at ?? Date.now(),
+    syncedClotEntries: snapshot.observations.filter(o => isClotKind(o.kind)),
   }
   saveVaultSyncState(nextState)
   return nextState
@@ -733,6 +744,7 @@ export async function unlockAndPullVault(
     vaultKey,
     revision,
     lastSyncedAt,
+    syncedClotEntries: (mergedLocal ? merged : remoteSnapshot).observations.filter(o => isClotKind(o.kind)),
   }
   saveVaultSyncState(nextState)
   return { state: nextState, mergedLocal }
@@ -766,6 +778,7 @@ export async function pushVaultUpdate(): Promise<PushVaultResult> {
       ...state,
       revision: data.revision,
       lastSyncedAt: data.updated_at ?? Date.now(),
+      syncedClotEntries: localSnapshot.observations.filter(o => isClotKind(o.kind)),
     })
     return { synced: true, revision: data.revision }
   }
@@ -793,7 +806,7 @@ export async function pushVaultUpdate(): Promise<PushVaultResult> {
   const remoteData = (await remoteResp.json()) as RemoteVaultResponse
   const remoteSnapshot = await decryptVaultPayload(remoteData, state.vaultKey)
   const merged: VaultSnapshot = {
-    ...mergeVaultSnapshots(localSnapshot, remoteSnapshot),
+    ...mergeVaultSnapshots(localSnapshot, remoteSnapshot, state.syncedClotEntries),
     updatedAt: Date.now(),
   }
   applyVaultSnapshotToLocal(merged)
@@ -827,6 +840,7 @@ export async function pushVaultUpdate(): Promise<PushVaultResult> {
     kdfSalt: remoteData.kdf_salt,
     revision: retryData.revision,
     lastSyncedAt: retryData.updated_at ?? Date.now(),
+    syncedClotEntries: merged.observations.filter(o => isClotKind(o.kind)),
   })
   return { synced: true, revision: retryData.revision, mergedRemote: true }
 }
@@ -861,7 +875,7 @@ export async function pullVaultUpdate(): Promise<PullVaultResult> {
   const remoteData = (await resp.json()) as RemoteVaultResponse
   const remoteSnapshot = await decryptVaultPayload(remoteData, state.vaultKey)
   const localSnapshot = buildLocalVaultSnapshot()
-  const merged = mergeVaultSnapshots(localSnapshot, remoteSnapshot)
+  const merged = mergeVaultSnapshots(localSnapshot, remoteSnapshot, state.syncedClotEntries)
 
   applyVaultSnapshotToLocal(merged)
 
@@ -870,6 +884,7 @@ export async function pullVaultUpdate(): Promise<PullVaultResult> {
     kdfSalt: remoteData.kdf_salt,
     revision: remoteData.revision,
     lastSyncedAt: remoteData.updated_at ?? Date.now(),
+    syncedClotEntries: remoteSnapshot.observations.filter(o => isClotKind(o.kind)),
   })
   return { updated: true, revision: remoteData.revision }
 }

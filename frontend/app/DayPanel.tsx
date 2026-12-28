@@ -63,6 +63,8 @@ import {
   saveObservations,
 } from './storage'
 import type { CatalogItem, HistoryState, Observation } from './types'
+import { defaultKindMeta } from './catalog'
+import { clotMeasurements, clotPresence, isClotKind } from './clotLog'
 import { loadProfile } from './profile'
 import './day-panel.css'
 
@@ -99,7 +101,6 @@ const ITEM_ICONS: Record<string, LucideIcon> = {
   flow_medium: Droplets,
   flow_heavy: Droplets,
   spotting: CircleDot,
-  blood_clots: CircleAlert,
   // Symptoms
   cramps: Zap,
   headache: Sparkles,
@@ -201,10 +202,10 @@ function Measurement({ item, entry, onChange, draft, setDraft }: MeasurementProp
       event.preventDefault()
       if (onChange(Number(value))) setDraft(null)
     }}>
-      <label htmlFor={item.kind}>{item.label} ({item.unit})</label>
+      <label htmlFor={item.kind}>{item.label}{item.unit && ` (${item.unit})`}</label>
       <div className="num-obs-controls">
         <input id={item.kind} type="number" inputMode="decimal" min={item.min} max={item.max}
-          step="any" placeholder={item.placeholder} required value={value}
+          step={item.kind === 'blood_clot_count' ? 1 : 'any'} placeholder={item.placeholder} required value={value}
           onChange={event => setDraft(event.target.value)} />
         <button className="btn-outline" disabled={value === '' || draft == null}>Save</button>
         {entry && (
@@ -253,7 +254,7 @@ export default function DayPanel({
   const [preferred] = useState(() => new Set(loadProfile().symptoms))
   const quickFeelings = useMemo(() => {
     const picks = catalog.flatMap(c => c.items)
-      .filter(item => preferred.has(item.kind) && item.type !== 'number')
+      .filter(item => preferred.has(item.kind) && item.type !== 'number' && !isClotKind(item.kind))
       .map((item, index) => ({
         kind: item.kind,
         label: item.label,
@@ -264,6 +265,7 @@ export default function DayPanel({
   }, [catalog, preferred])
   const estimatesOn = showEstimates ?? readShowEstimates()
   const entries = getDayState(dayIndex, day).observations
+  const selectedClotPresence = clotPresence.find(option => entries.some(entry => entry.kind === option.kind))
   const customize = category === 'customize'
   const effectiveCategory = showAll ? 'all' : category
   const isSexBundle = effectiveCategory === 'sex'
@@ -377,6 +379,33 @@ export default function DayPanel({
     return commit(() => saveObservations(history, next), value === null ? `${label} removed` : `${label} saved`)
   }
 
+  function setClotPresence(kind: string | null) {
+    if (kind === selectedClotPresence?.kind) return
+    const next = observations.filter(o => o.day !== day || !isClotKind(o.kind))
+    if (kind) next.push({ day, kind })
+    if (commit(() => saveObservations(history, next), kind ? 'Blood clot entry saved' : 'Blood clot entry cleared')) {
+      setDrafts(prev => {
+        const nextDrafts = { ...prev }
+        for (const measurement of clotMeasurements) delete nextDrafts[`${day}:${measurement}`]
+        return nextDrafts
+      })
+    }
+  }
+
+  function renderMeasurement(item: CatalogItem) {
+    const key = day + ':' + item.kind
+    const entry = entries.find(o => o.kind === item.kind)
+    return <Measurement key={key} item={item} entry={entry}
+      draft={drafts[key]}
+      setDraft={value => setDrafts(prev => {
+        const next = { ...prev }
+        if (value === null || value === String(entry?.value ?? '')) delete next[key]
+        else next[key] = value
+        return next
+      })}
+      onChange={value => changeEntry(item, value)} />
+  }
+
   function persistNote() {
     const trimmed = note.trim().slice(0, MAX_NOTE_LENGTH)
     if (trimmed === savedNote) return true
@@ -409,14 +438,40 @@ export default function DayPanel({
   }
 
   const noteDirty = note.trim() !== savedNote
+  const dailyNote = (
+    <section className="daily-note-card" aria-label="Daily note">
+      <div className="daily-note-head">
+        <label htmlFor="daily-note-input">Daily note</label>
+        <span className="note-count">{note.length}/{MAX_NOTE_LENGTH}</span>
+      </div>
+      <textarea
+        id="daily-note-input"
+        className="daily-note-textarea"
+        rows={2}
+        maxLength={MAX_NOTE_LENGTH}
+        placeholder="Add a private note for this day…"
+        value={note}
+        onChange={event => setNote(event.target.value)}
+        onBlur={persistNote}
+      />
+      <div className="daily-note-foot">
+        <span className="note-hint"><Lock size={12} aria-hidden="true" /> Stays on this device</span>
+        {noteDirty && (
+          <button type="button" className="btn-outline daily-note-save" onClick={persistNote}>
+            Save note
+          </button>
+        )}
+      </div>
+    </section>
+  )
 
   return (
     <Panel title={title} subtitle={subtitle} onClose={handleClose} onBack={handleBack} footerClassName="logging-actions" footer={<>
       <SaveToast message={notice} error={error} />
-      {scopedCats && entries.some(inFocus) && !scopedCats.some(c => c.items.some(i => i.type === 'number')) &&
+      {scopedCats && entries.some(o => inFocus(o) && !isClotKind(o.kind)) && !scopedCats.some(c => c.items.some(i => i.type === 'number' && !isClotKind(i.kind))) &&
         <button className="danger-ghost" onClick={() =>
-          window.confirm('Clear the logged entries in this category for ' + formatDay(day, { month: 'long', day: 'numeric' }) + '?') &&
-          commit(() => saveObservations(history, observations.filter(o => !inFocus(o))), 'Entries cleared')
+          window.confirm(`Clear the logged ${focused?.id === 'flow' ? 'flow and spotting entries' : 'entries in this category'} for ${formatDay(day, { month: 'long', day: 'numeric' })}?`) &&
+          commit(() => saveObservations(history, observations.filter(o => !inFocus(o) || isClotKind(o.kind))), 'Entries cleared')
         }>Clear</button>}
       {!customize && (scopedCats || showAll) && (
         <button type="button" className="btn-outline" onClick={showAll ? handleBack : () => setShowAll(true)}>
@@ -538,49 +593,26 @@ export default function DayPanel({
             </section>
           )}
 
-          {!scopedCats && !filter && (
-            <section className="daily-note-card" aria-label="Daily note">
-              <div className="daily-note-head">
-                <label htmlFor="daily-note-input">Daily note</label>
-                <span className="note-count">{note.length}/{MAX_NOTE_LENGTH}</span>
-              </div>
-              <textarea
-                id="daily-note-input"
-                className="daily-note-textarea"
-                rows={2}
-                maxLength={MAX_NOTE_LENGTH}
-                placeholder="Add a private note for this day…"
-                value={note}
-                onChange={event => setNote(event.target.value)}
-                onBlur={persistNote}
-              />
-              <div className="daily-note-foot">
-                <span className="note-hint"><Lock size={12} aria-hidden="true" /> Stays on this device</span>
-                {noteDirty && (
-                  <button type="button" className="btn-outline daily-note-save" onClick={persistNote}>
-                    Save note
-                  </button>
-                )}
-              </div>
-            </section>
-          )}
+          {!scopedCats && !filter && dailyNote}
 
           {showSelectionHint && <small>{selectionHint}</small>}
           {!visible.length && <p className="empty-note" role="status">{filter ? 'No matches. Try another search.' : 'No entries for this day. Choose All categories to log one.'}</p>}
           {visible.map(c => {
             const useTiles = TILE_CATEGORIES.has(c.id)
             const hint = showQuickLog && c.id === 'symptoms' ? selectionHint : c.hint
-            const hasGroups = c.items.some(item => item.group)
+            const items = c.items.filter(item => !isClotKind(item.kind))
+            const showClots = c.items.some(item => isClotKind(item.kind))
+            const hasGroups = items.some(item => item.group)
             const sections: Array<[string, CatalogItem[]]> = hasGroups
               ? Array.from(
-                  c.items.reduce((map, item) => {
+                  items.reduce((map, item) => {
                     const key = item.group || ''
                     if (!map.has(key)) map.set(key, [])
                     map.get(key)!.push(item)
                     return map
                   }, new Map<string, CatalogItem[]>()),
                 )
-              : [['', c.items]]
+              : items.length ? [['', items]] : []
             return (
               <section key={c.id} className={`panel-section cat-group-card cat-${c.id}${focused ? ' is-focused' : ''}`}>
                 {!focused && (
@@ -601,18 +633,7 @@ export default function DayPanel({
                       {[...groupItems].sort((a, b) => Number(preferred.has(b.kind)) - Number(preferred.has(a.kind))).map(item => {
                         const entry = entries.find(o => o.kind === item.kind)
                         const Icon = ITEM_ICONS[item.kind]
-                        if (item.type === 'number') {
-                          const key = day + ':' + item.kind
-                          return <Measurement key={key} item={item} entry={entry}
-                            draft={drafts[key]}
-                            setDraft={value => setDrafts(prev => {
-                              const next = { ...prev }
-                              if (value === null || value === String(entry?.value ?? '')) delete next[key]
-                              else next[key] = value
-                              return next
-                            })}
-                            onChange={value => changeEntry(item, value)} />
-                        }
+                        if (item.type === 'number') return renderMeasurement(item)
                         if (useTiles) {
                           const tone = getTileTone(c.id, item.kind)
                           const soft = hasSoftIcon(item.kind)
@@ -655,9 +676,38 @@ export default function DayPanel({
                     </div>
                   </div>
                 ))}
+                {showClots && (
+                  <section className="panel-section clot-log" aria-labelledby="clot-log-title">
+                    <h3 id="clot-log-title">Blood clots</h3>
+                    <div className="obs-chips" role="group" aria-label="Did you notice blood clots?">
+                      {clotPresence.map(({ kind, label }) => {
+                        const active = selectedClotPresence?.kind === kind
+                        return (
+                          <button key={kind} type="button" aria-pressed={active}
+                            className={`obs-chip tinted-chip${active ? ' active' : ''}`}
+                            onClick={() => setClotPresence(kind)}>
+                            {active && <Check size={16} aria-hidden="true" />}
+                            {label}
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {selectedClotPresence?.kind === 'blood_clots' && (
+                      <>
+                        <small>Size and count are optional. Use the daily note for more context.</small>
+                        {clotMeasurements.map(kind => renderMeasurement(defaultKindMeta[kind]))}
+                      </>
+                    )}
+                    {selectedClotPresence && (
+                      <button type="button" className="danger-ghost clot-clear"
+                        onClick={() => setClotPresence(null)}>Clear clot entry</button>
+                    )}
+                  </section>
+                )}
               </section>
             )
           })}
+          {focused?.id === 'flow' && dailyNote}
         </div>
       )}
     </Panel>

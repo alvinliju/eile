@@ -5,6 +5,7 @@ import SoftIcon from './SoftIcons'
 import { formatDay, offsetDay, daysBetween } from './dates'
 import { computeCycleEstimates, computeCycleInsights, getCycleFertileWindow, getDayState, type DayIndexEntry } from './dayIndex'
 import { formatObservation } from './catalog'
+import { clotLogLabel, isClotKind } from './clotLog'
 import type { HistoryState, Period, TabName } from './types'
 import './insights.css'
 
@@ -23,6 +24,7 @@ export interface DailyLogProps {
 export function DailyLog({ history, dayIndex, day, logDay, onlyLogged = false }: DailyLogProps) {
   const entries = getDayState(dayIndex, day).observations
   const note = history.notes?.[day]
+  const clots = clotLogLabel(entries)
   if (onlyLogged && !entries.length && !note) return null
   return <section className="card daily logged-summary">
     <div className="section-title">
@@ -31,11 +33,16 @@ export function DailyLog({ history, dayIndex, day, logDay, onlyLogged = false }:
     </div>
     {entries.length > 0 ? (
       <div className="logged-tags">
-        {entries.map(o => (
+        {entries.filter(o => !isClotKind(o.kind)).map(o => (
           <button key={o.kind} type="button" className="tag-obs" onClick={() => logDay('all')}>
             {formatObservation(o)}
           </button>
         ))}
+        {clots && (
+          <button type="button" className="tag-obs" onClick={() => logDay('flow')}>
+            Blood clots: {clots}
+          </button>
+        )}
       </div>
     ) : !note && <small>Nothing logged yet. Tap Symptoms, Sex, or Check-in to add entries.</small>}
     {note && <p className="logged-note">{note}</p>}
