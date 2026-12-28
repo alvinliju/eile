@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
   Ban,
@@ -244,6 +244,7 @@ export default function DayPanel({
   const [showAll, setShowAll] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [note, setNote] = useState(() => readNote(day))
   const [savedNote, setSavedNote] = useState(() => readNote(day))
   const { catalog, enabledCategories, observations } = history
@@ -296,6 +297,10 @@ export default function DayPanel({
   const selectionHint = 'Selections save automatically'
   const inFocus = (entry: Observation) => Boolean(entry.day === day && scopedCats?.some(c => c.items.some(i => i.kind === entry.kind)))
 
+  useEffect(() => () => {
+    if (noticeTimer.current) clearTimeout(noticeTimer.current)
+  }, [])
+
   useEffect(() => {
     const next = readNote(day)
     setNote(next)
@@ -346,9 +351,12 @@ export default function DayPanel({
       write()
       onReload()
       setError('')
+      if (noticeTimer.current) clearTimeout(noticeTimer.current)
       setNotice(message)
+      noticeTimer.current = setTimeout(() => setNotice(''), 900)
       return true
     } catch (err) {
+      if (noticeTimer.current) clearTimeout(noticeTimer.current)
       setNotice('')
       setError(err instanceof Error ? err.message : String(err))
       return false
@@ -411,9 +419,6 @@ export default function DayPanel({
         <button type="button" className="btn-outline" onClick={() => setShowAll(true)}>All categories</button>
       )}
       <div className="panel-footer-spacer" />
-      <small className={error ? 'daily-feedback panel-error' : 'daily-feedback'} role={error ? 'alert' : 'status'}>
-        {error || notice}
-      </small>
       <button className="primary day-panel-done" onClick={handleClose}>Done</button>
     </>}>
       {customize ? (
@@ -648,6 +653,12 @@ export default function DayPanel({
               </section>
             )
           })}
+        </div>
+      )}
+      {(notice || error) && (
+        <div className={`daily-save-toast${error ? ' is-error' : ''}`} role={error ? 'alert' : 'status'}>
+          {!error && <Check size={17} strokeWidth={2.5} aria-hidden="true" />}
+          <span>{error || notice}</span>
         </div>
       )}
     </Panel>
