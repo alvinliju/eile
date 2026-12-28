@@ -94,10 +94,10 @@ export interface CheckInModalProps {
   history: HistoryState
   day: string
   onClose: () => void
-  onReload: () => void
+  onSaved: () => void
 }
 
-export default function CheckInModal({ history, day, onClose, onReload }: CheckInModalProps) {
+export default function CheckInModal({ history, day, onClose, onSaved }: CheckInModalProps) {
   const { observations } = history
   const included = (entry: Observation) => entry.day === day && fields.has(entry.kind)
   const [choices, setChoices] = useState<Set<string>>(() => new Set(observations.filter(included).map(o => o.kind)))
@@ -132,8 +132,7 @@ export default function CheckInModal({ history, day, onClose, onReload }: CheckI
         ...Array.from(choices, kind => ({ day, kind })),
       ])
       saveNote(day, note)
-      onReload()
-      onClose()
+      onSaved()
     } catch (err) { setError(err instanceof Error ? err.message : String(err)) }
   }
 
@@ -143,10 +142,11 @@ export default function CheckInModal({ history, day, onClose, onReload }: CheckI
       subtitle={formatDay(day, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
       onClose={requestClose}
       error={error}
+      footerClassName="logging-actions"
       footer={<>
         <button className="btn-outline" onClick={requestClose}>Cancel</button>
         <div className="panel-footer-spacer" />
-        <button className="primary checkin-save" onClick={save}>Save check-in</button>
+        <button className="primary" onClick={save}>Save check-in</button>
       </>}
     >
       <div className="daily-editor checkin-editor">

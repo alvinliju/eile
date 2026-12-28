@@ -13,6 +13,7 @@ import {
   CloudLightning,
   CloudMoon,
   CloudRain,
+  ChevronLeft,
   Cookie,
   Droplet,
   Droplets,
@@ -44,6 +45,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import Panel from './ui/Panel'
+import SaveToast, { SAVE_NOTICE_DURATION } from './ui/SaveToast'
 import SoftIcon, { hasSoftIcon } from './SoftIcons'
 import { daysBetween, formatDay, offsetDay } from './dates'
 import {
@@ -353,7 +355,7 @@ export default function DayPanel({
       setError('')
       if (noticeTimer.current) clearTimeout(noticeTimer.current)
       setNotice(message)
-      noticeTimer.current = setTimeout(() => setNotice(''), 900)
+      noticeTimer.current = setTimeout(() => setNotice(''), SAVE_NOTICE_DURATION)
       return true
     } catch (err) {
       if (noticeTimer.current) clearTimeout(noticeTimer.current)
@@ -409,17 +411,20 @@ export default function DayPanel({
   const noteDirty = note.trim() !== savedNote
 
   return (
-    <Panel title={title} subtitle={subtitle} onClose={handleClose} onBack={handleBack} footer={<>
+    <Panel title={title} subtitle={subtitle} onClose={handleClose} onBack={handleBack} footerClassName="logging-actions" footer={<>
+      <SaveToast message={notice} error={error} />
       {scopedCats && entries.some(inFocus) && !scopedCats.some(c => c.items.some(i => i.type === 'number')) &&
         <button className="danger-ghost" onClick={() =>
           window.confirm('Clear the logged entries in this category for ' + formatDay(day, { month: 'long', day: 'numeric' }) + '?') &&
           commit(() => saveObservations(history, observations.filter(o => !inFocus(o))), 'Entries cleared')
         }>Clear</button>}
-      {scopedCats && !customize && (
-        <button type="button" className="btn-outline" onClick={() => setShowAll(true)}>All categories</button>
+      {!customize && (scopedCats || showAll) && (
+        <button type="button" className="btn-outline" onClick={showAll ? handleBack : () => setShowAll(true)}>
+          {showAll ? <><ChevronLeft size={16} aria-hidden="true" />Back</> : 'All categories'}
+        </button>
       )}
       <div className="panel-footer-spacer" />
-      <button className="primary day-panel-done" onClick={handleClose}>Done</button>
+      <button className="primary" onClick={handleClose}>Done</button>
     </>}>
       {customize ? (
         <div className="cat-toggle-list">
@@ -653,12 +658,6 @@ export default function DayPanel({
               </section>
             )
           })}
-        </div>
-      )}
-      {(notice || error) && (
-        <div className={`daily-save-toast${error ? ' is-error' : ''}`} role={error ? 'alert' : 'status'}>
-          {!error && <Check size={17} strokeWidth={2.5} aria-hidden="true" />}
-          <span>{error || notice}</span>
         </div>
       )}
     </Panel>

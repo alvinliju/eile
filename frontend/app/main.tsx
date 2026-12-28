@@ -32,6 +32,7 @@ import {
   VAULT_SYNC_EVENT,
 } from './vaultSync'
 import type { HistoryState, TabName } from './types'
+import SaveToast, { SAVE_NOTICE_DURATION } from './ui/SaveToast'
 import './style.css'
 
 const DayPanel = lazy(() => import('./DayPanel'))
@@ -110,6 +111,11 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
   )
   const [vaultSynced, setVaultSynced] = useState<boolean>(() => Boolean(readVaultSyncState()))
   const [error, setError] = useState('')
+  const [saveNotice, setSaveNotice] = useState('')
+  const saveNoticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  useEffect(() => () => {
+    if (saveNoticeTimer.current) clearTimeout(saveNoticeTimer.current)
+  }, [])
   const skipNextPushRef = useRef(false)
   const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const pullInFlightRef = useRef(false)
@@ -138,6 +144,11 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
     setEstimates(readShowEstimates())
   }, [])
   const close = () => open(null)
+  function showSaveNotice(message: string) {
+    if (saveNoticeTimer.current) clearTimeout(saveNoticeTimer.current)
+    setSaveNotice(message)
+    saveNoticeTimer.current = setTimeout(() => setSaveNotice(''), SAVE_NOTICE_DURATION)
+  }
   const navigate = (name: TabName, page: SettingsPage | null = null) => {
     setSettingsPage(page)
     setEditingPeriods(null)
@@ -434,6 +445,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
             onSavedPeriods={() => {
               reload()
               closePeriodEditor()
+              showSaveNotice('Period changes saved')
             }}
           />
         )}
@@ -476,6 +488,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
           />
         )}
       </main>
+      <div className="page-save-notice"><SaveToast message={saveNotice} /></div>
       <Suspense fallback={<span role="status">Opening…</span>}>
         {showOnboarding && (
           <Onboarding
@@ -491,7 +504,11 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
           />
         )}
         {dialog?.type === 'check-in' && (
-          <CheckInModal day={day} history={appHistory} onClose={close} onReload={reload} />
+          <CheckInModal day={day} history={appHistory} onClose={close} onSaved={() => {
+            reload()
+            close()
+            showSaveNotice('Check-in saved')
+          }} />
         )}
         {dialog?.type === 'daily' && (
           <DayPanel

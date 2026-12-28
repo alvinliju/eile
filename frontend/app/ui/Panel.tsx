@@ -12,6 +12,7 @@ export interface PanelProps {
   onClose?: () => void
   onBack?: () => void
   footer?: ReactNode
+  footerClassName?: string
   contentRef?: Ref<HTMLDivElement>
   children?: ReactNode
 }
@@ -27,13 +28,14 @@ export default function Panel({
   busy = false,
   error = '',
   onClose,
-  onBack = onClose,
+  onBack,
   footer,
+  footerClassName,
   contentRef,
   children,
 }: PanelProps) {
   const trigger = useRef<Element | null>(document.activeElement)
-  useAndroidBackAction(open, () => { if (!busy) onBack?.() })
+  useAndroidBackAction(open, () => { if (!busy) (onBack ?? onClose)?.() })
 
   return (
     <Dialog.Root open={open} onOpenChange={next => { if (!next && !busy) onClose?.() }}>
@@ -43,6 +45,10 @@ export default function Panel({
           className="panel"
           ref={contentRef}
           aria-describedby={undefined}
+          onEscapeKeyDown={onBack ? event => {
+            event.preventDefault()
+            if (!busy) onBack()
+          } : undefined}
           onCloseAutoFocus={event => {
             event.preventDefault()
             ;(trigger.current as HTMLElement | null)?.focus()
@@ -66,7 +72,7 @@ export default function Panel({
           </div>
 
           {footer && (
-            <footer className="panel-footer">
+            <footer className={footerClassName ? `panel-footer ${footerClassName}` : 'panel-footer'}>
               {footer}
             </footer>
           )}

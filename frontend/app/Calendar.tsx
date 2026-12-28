@@ -389,6 +389,7 @@ export default function Calendar(props: CalendarProps) {
                       >
                         <span className="edit-flow-icon" aria-hidden="true">
                           <Icon size={17} />
+                          {active && <span className="edit-flow-check"><Check size={10} strokeWidth={3} /></span>}
                         </span>
                         <span>{tile.label}</span>
                       </button>
@@ -398,7 +399,7 @@ export default function Calendar(props: CalendarProps) {
               </div>
             )}
             {error && <p role="alert" className="panel-error">{error}</p>}
-            <div className="calendar-edit-bar">
+            <div className="calendar-edit-bar logging-actions">
               <button type="button" className="btn-outline" onClick={onCancelEditPeriods}>Cancel</button>
               <button type="button" className="primary" onClick={commitPeriods}>Save</button>
             </div>
@@ -433,8 +434,8 @@ export default function Calendar(props: CalendarProps) {
               <span className="tag-period">Period day</span>
             </div>
           )}
-          <div className="day-action-btns">
-            <button className="clue-teal-pill" onClick={() => props.logDay('all')}>
+          <div className="day-action-btns logging-actions">
+            <button className="primary" onClick={() => props.logDay('all')}>
               {dayEntries.length || dayNote ? 'Edit daily log' : 'Track'}
             </button>
             <button className="btn-outline" onClick={logPeriod}>
