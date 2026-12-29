@@ -72,16 +72,16 @@ jobs:
           packages: 'platform-tools platforms;android-37.0'
 
       - name: Build mobile web bundle & sync Capacitor Android
+        working-directory: frontend
         env:
           VITE_API_BASE: ${{ vars.VITE_API_BASE }}
         run: |
-          npm --prefix frontend ci
-          npm --prefix frontend run build:mobile
-          if [ ! -d frontend/android ]; then
-            npm --prefix frontend install --no-save @capacitor/android
-            npx --prefix frontend cap add android
+          npm ci
+          npm run build:mobile
+          if [ ! -d android ]; then
+            npx cap add android
           fi
-          npx --prefix frontend cap sync android
+          npx cap sync android
 
       - name: Build Android APK (signed release if keystore configured, else installable beta debug APK)
         env:
