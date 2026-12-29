@@ -1,5 +1,6 @@
 import cycleImage from './assets/learn/cycle.webp'
 import periodPainImage from './assets/learn/period-pain.webp'
+import headachesImage from './assets/learn/headaches.webp'
 import contraceptionImage from './assets/learn/contraception.webp'
 import findingCareImage from './assets/learn/finding-care.webp'
 
@@ -86,6 +87,40 @@ export const topics: Topic[] = [
       },
     ],
     sources: [{ label: 'NHS · Period pain', url: 'https://www.nhs.uk/symptoms/period-pain/' }],
+  },
+  {
+    id: 'headaches',
+    category: 'Symptoms',
+    title: 'Headaches',
+    image: headachesImage,
+    preview: [
+      'Some people notice headaches around the start of their period.',
+      'If headaches keep coming back, book an appointment and bring any notes you have.',
+    ],
+    publisher: 'NHS and Mayo Clinic',
+    intro: 'Stress, missed meals and dehydration can contribute to headaches. Hormone changes around a period can also trigger migraines in some people. A single entry gives you a date to refer back to. It can’t tell you what caused the pain.',
+    sections: [
+      {
+        heading: 'What to write down',
+        text: 'If you notice a pattern, jot down when the pain started, how long it lasted and where you were in your cycle. Note anything that came with it, such as nausea or sensitivity to light. Bring your notes if you see a clinician.',
+      },
+      {
+        heading: 'When to book an appointment',
+        text: 'Talk to a clinician if your headaches keep coming back or if the pain is getting worse or isn’t improving with your usual care.',
+      },
+      {
+        heading: 'When to get urgent help',
+        text: 'Get urgent medical advice if you have a headache with vomiting or new eye or vision problems, or if the pain starts or worsens when you cough, bend over or exercise.',
+      },
+      {
+        heading: 'When to get emergency help',
+        text: 'Call local emergency services if a very severe headache comes on suddenly or if you have a headache with new weakness, trouble speaking, vision loss, a seizure or confusion.',
+      },
+    ],
+    sources: [
+      { label: 'NHS · Headaches', url: 'https://www.nhs.uk/symptoms/headaches/' },
+      { label: 'Mayo Clinic · Headaches and hormones', url: 'https://www.mayoclinic.org/diseases-conditions/chronic-daily-headaches/in-depth/headaches/art-20046729' },
+    ],
   },
   {
     id: 'contraception',

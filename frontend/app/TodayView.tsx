@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { AlignJustify, Check, ChevronDown, Activity, ChevronLeft, ChevronRight, Droplet, Heart, Moon, Pill, Plus, Smile, Sparkles, Thermometer, Waves } from 'lucide-react'
 import CycleRing from './CycleRing'
-import LearnCard, { CrampsGuideCard, type OpenLearn } from './LearnCard'
+import LearnCard, { RelatedGuides, type OpenLearn } from './LearnCard'
 import SoftIcon from './SoftIcons'
 import { formatDay, offsetDay, daysBetween } from './dates'
 import { computeCycleEstimates, computeCycleInsights, getCycleFertileWindow, getDayState, type DayIndexEntry } from './dayIndex'
@@ -303,7 +303,7 @@ export default function TodayView(props: TodayViewProps) {
           <ChevronRight size={18} className="feel-today-chevron" aria-hidden="true" />
         </button>
         <DailyLog {...props} onlyLogged/>
-        {entries.some(entry => entry.kind === 'cramps') && <CrampsGuideCard onOpen={props.openLearn} />}
+        <RelatedGuides key={day} entries={entries} onOpen={props.openLearn} />
         {periods.length > 0 && <PhaseGuideCard guide={phaseGuide} />}
         {periods.length > 0 && (
           <section className="card overview-card" aria-label="My cycles">

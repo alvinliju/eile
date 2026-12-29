@@ -12,6 +12,68 @@
   letter-spacing: -.02em;
 }
 
+.learn-related {
+  min-width: 0;
+}
+
+.learn-related-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.learn-related-heading h2 {
+  font-size: 19px;
+  letter-spacing: -.03em;
+}
+
+.learn-related-controls {
+  display: flex;
+  flex: none;
+}
+
+.learn-related-controls button {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--teal-ink);
+}
+
+.learn-related-controls button[aria-disabled='true'] {
+  opacity: .4;
+  cursor: default;
+}
+
+.learn-related-track {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 100%;
+  min-width: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .learn-related-track { scroll-behavior: smooth; }
+}
+
+.learn-related-slide {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px;
+  scroll-snap-align: start;
+}
+
 .learn-related-preview {
   margin: 0;
   font-size: 13.5px;

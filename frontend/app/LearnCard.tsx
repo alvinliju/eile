@@ -1,32 +1,80 @@
-import { useLayoutEffect, useRef } from 'react'
-import { ArrowLeft, ChevronRight, ExternalLink } from 'lucide-react'
+import { useLayoutEffect, useRef, useState } from 'react'
+import { ArrowLeft, ChevronLeft, ChevronRight, ExternalLink } from 'lucide-react'
 import { daysBetween } from './dates'
 import { topics, type Topic } from './learnContent'
+import type { Observation } from './types'
 import './learn.css'
 
 export type LearnPage = 'topics' | { topic: Topic; fromTopics: boolean }
 export type OpenLearn = (page: LearnPage, triggerId: string) => void
 
-const periodPainTopic = topics.find(topic => topic.id === 'period-pain')
+const relatedGuides = [
+  {
+    kind: 'cramps', topicId: 'period-pain', title: 'Period cramps',
+    preview: 'Learn about possible causes of period cramps and when to seek care.',
+    button: 'Read about period cramps',
+  },
+  {
+    kind: 'headache', topicId: 'headaches', title: 'Headaches',
+    preview: 'Read about headaches around your period and when to get help.',
+    button: 'Read about headaches',
+  },
+]
 
-export function CrampsGuideCard({ onOpen }: { onOpen: OpenLearn }) {
-  if (!periodPainTopic) return null
+export function RelatedGuides({ entries, onOpen }: { entries: Observation[]; onOpen: OpenLearn }) {
+  const track = useRef<HTMLUListElement>(null)
+  const [visibleIndex, setVisibleIndex] = useState(0)
+  const guides = relatedGuides.flatMap(guide => {
+    if (!entries.some(entry => entry.kind === guide.kind)) return []
+    const topic = topics.find(item => item.id === guide.topicId)
+    return topic ? [{ ...guide, topic }] : []
+  })
+  if (!guides.length) return null
 
-  const triggerId = 'learn-cramps-guide'
+  const active = Math.min(visibleIndex, guides.length - 1)
+  function showGuide(index: number, behavior: ScrollBehavior = 'auto') {
+    if (!track.current || index < 0 || index >= guides.length) return
+    track.current.scrollTo({ left: index * track.current.clientWidth, behavior })
+  }
+
   return (
-    <section className="card learn-card" aria-labelledby="learn-cramps-title">
-      <h2 className="learn-preview-title" id="learn-cramps-title">Period cramps</h2>
-      <p className="learn-related-preview">Learn about possible causes of period cramps and when to seek care.</p>
-      <div className="learn-card-footer">
-        <button
-          id={triggerId}
-          type="button"
-          className="btn-outline learn-guide-link"
-          onClick={() => onOpen({ topic: periodPainTopic, fromTopics: false }, triggerId)}
-        >
-          Read about period cramps <ChevronRight size={15} aria-hidden="true" />
-        </button>
-      </div>
+    <section className="card learn-card learn-related" aria-labelledby="learn-related-title">
+      <header className="learn-related-heading">
+        <h2 id="learn-related-title">Guides for your symptoms</h2>
+        {guides.length > 1 && (
+          <div className="learn-related-controls" role="group" aria-label="Browse symptom guides">
+            <button type="button" aria-label="Previous guide" aria-controls="learn-related-track"
+              aria-disabled={active === 0} onClick={() => showGuide(active - 1)}>
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+            <button type="button" aria-label="Next guide" aria-controls="learn-related-track"
+              aria-disabled={active === guides.length - 1} onClick={() => showGuide(active + 1)}>
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </header>
+      <ul id="learn-related-track" className="learn-related-track" ref={track}
+        onScroll={({ currentTarget }) => {
+          if (currentTarget.clientWidth) {
+            setVisibleIndex(Math.max(0, Math.round(currentTarget.scrollLeft / currentTarget.clientWidth)))
+          }
+        }}>
+        {guides.map(({ kind, topic, title, preview, button }, index) => {
+          const triggerId = `learn-${kind}-guide`
+          return (
+            <li className="learn-related-slide" key={kind}>
+              <h3 className="learn-preview-title">{title}</h3>
+              <p className="learn-related-preview">{preview}</p>
+              <button id={triggerId} type="button" className="btn-outline learn-guide-link"
+                onFocus={() => showGuide(index, 'instant')}
+                onClick={() => onOpen({ topic, fromTopics: false }, triggerId)}>
+                {button} <ChevronRight size={15} aria-hidden="true" />
+              </button>
+            </li>
+          )
+        })}
+      </ul>
     </section>
   )
 }
