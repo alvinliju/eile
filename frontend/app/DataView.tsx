@@ -1,4 +1,6 @@
-import { useLayoutEffect, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { useLayoutEffect, useEffect, useEffectEvent, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
+import { App } from '@capacitor/app'
+import type { PermissionState } from '@capacitor/core'
 import {
   ArrowLeft, ChevronRight, Cloud, HeartHandshake, ShieldCheck, SlidersHorizontal,
   Bell,
@@ -22,6 +24,7 @@ import { clearProfile, loadProfile } from './profile'
 import {
   isReminderTime, readReminderPreferences, reminderPreferencesKey, writeReminderPreferences, type ReminderPreferences,
 } from './reminders'
+import { checkReminderPermission, reminderPlatform, requestReminderPermission, supportsReminderPermission } from './reminderPermission'
 import Panel from './ui/Panel'
 import { useAndroidBackAction } from './androidBack'
 import SegmentedControl from './ui/SegmentedControl'
@@ -116,6 +119,10 @@ export default function DataView({
 }: DataViewProps) {
   const [days, setDays] = useState<number>(history.days)
   const [reminders, setReminders] = useState(readReminderPreferences)
+  const [reminderPermission, setReminderPermission] = useState<PermissionState | null>(null)
+  const [requestingPermission, setRequestingPermission] = useState(false)
+  const permissionRequest = useRef(false)
+  const permissionCheck = useRef(0)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
@@ -150,7 +157,59 @@ export default function DataView({
     }
   }
 
-  const reminderStatus = { off: 'Off', on: 'On', paused: 'Paused' }[reminders.status]
+  const refreshReminderPermission = useEffectEvent(async () => {
+    if (permissionRequest.current) return
+    const check = ++permissionCheck.current
+    try {
+      const permission = await checkReminderPermission()
+      if (check !== permissionCheck.current) return
+      setReminderPermission(permission)
+      if (permission !== 'granted' && readReminderPreferences().status !== 'off') {
+        saveReminders({ status: 'off' })
+      }
+    } catch {
+      if (check === permissionCheck.current) setReminderPermission(null)
+    }
+  })
+
+  useEffect(() => {
+    if (!supportsReminderPermission) return
+    void refreshReminderPermission()
+    const listener = App.addListener('resume', () => void refreshReminderPermission())
+    return () => {
+      permissionCheck.current++
+      void listener.then(subscription => subscription.remove()).catch(() => {})
+    }
+  }, [])
+
+  const effectiveReminderStatus = reminderPermission === 'granted' ? reminders.status : 'off'
+  const remindersEnabled = effectiveReminderStatus !== 'off'
+  const reminderStatus = { off: 'Off', on: 'On', paused: 'Paused' }[effectiveReminderStatus]
+  const reminderPermissionDenied = reminderPermission === 'denied' || reminderPermission === 'prompt-with-rationale'
+
+  async function toggleReminders() {
+    if (!supportsReminderPermission || permissionRequest.current) return
+    if (remindersEnabled) {
+      saveReminders({ status: 'off' })
+      return
+    }
+
+    permissionRequest.current = true
+    permissionCheck.current++
+    setRequestingPermission(true)
+    setError('')
+    try {
+      const permission = await requestReminderPermission()
+      setReminderPermission(permission)
+      if (permission === 'granted') saveReminders({ status: 'on' })
+      else if (readReminderPreferences().status !== 'off') saveReminders({ status: 'off' })
+    } catch {
+      setError('Could not check notification permission. Try again.')
+    } finally {
+      permissionRequest.current = false
+      setRequestingPermission(false)
+    }
+  }
 
   async function attempt(action: () => void | Promise<void>) {
     if (submitting.current) return
@@ -362,19 +421,31 @@ export default function DataView({
             type="button"
             role="switch"
             aria-label="Period reminders"
-            aria-checked={reminders.status !== 'off'}
+            aria-checked={remindersEnabled}
+            aria-describedby={reminderPermissionDenied ? 'reminder-permission-help' : undefined}
             className="setting-switch-btn"
-            onClick={() => saveReminders({ status: reminders.status === 'off' ? 'on' : 'off' })}
+            disabled={requestingPermission || !supportsReminderPermission}
+            onClick={toggleReminders}
           >
             {reminderStatus}
-            <span className={reminders.status !== 'off' ? 'switch on' : 'switch'} aria-hidden="true" />
+            <span className={remindersEnabled ? 'switch on' : 'switch'} aria-hidden="true" />
           </button>
-          {reminders.status !== 'off' && (
+          {remindersEnabled && (
             <button type="button" className="btn-outline" onClick={() => saveReminders({ status: reminders.status === 'paused' ? 'on' : 'paused' })}>
               {reminders.status === 'paused' ? 'Resume' : 'Pause'} reminders
             </button>
           )}
         </Setting>
+        {reminderPermissionDenied && (
+          <p id="reminder-permission-help" className="reminder-permission-help" role="status">
+            Reminders are off. In {reminderPlatform === 'ios'
+              ? 'Settings → Notifications → Eile, turn on Allow Notifications'
+              : 'Settings → Apps → Eile → Notifications, allow notifications'}. Then return here and turn on reminders.
+          </p>
+        )}
+        {!supportsReminderPermission && (
+          <p className="reminder-permission-help">Turn on reminders in the Eile app for iOS or Android.</p>
+        )}
         <Setting icon={TimerReset} title="Time" detail="Use the local time on this device.">
           <input
             type="time"

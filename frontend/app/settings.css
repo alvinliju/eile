@@ -6,7 +6,7 @@
   gap: 16px;
   padding: 22px 0;
 }
-.setting + .setting { border-top: 1px solid var(--night-border, rgba(55, 53, 51, 0.08)); }
+.setting + .setting, .reminder-permission-help + .setting { border-top: 1px solid var(--night-border, rgba(55, 53, 51, 0.08)); }
 .setting > svg { align-self: start; margin-top: 3px; color: var(--subtle); }
 .night-mode-setting > svg {
   width: 28px;
@@ -42,6 +42,11 @@
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--canvas);
+}
+.reminder-permission-help {
+  margin: 0 0 16px;
+  color: var(--subtle);
+  font-size: 14px;
 }
 @media (max-width: 900px) {
   .settings .card { padding: 0 18px; }
