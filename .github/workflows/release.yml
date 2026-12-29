@@ -141,6 +141,7 @@ jobs:
           cp release-bundle/blobstore/target/release/eile-blobstore-linux-x86_64 assets/
           (cd assets && sha256sum * > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" assets/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Eile $GITHUB_REF_NAME" \
             --generate-notes
 
