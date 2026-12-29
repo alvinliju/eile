@@ -43,6 +43,30 @@
   border-radius: 10px;
   background: var(--canvas);
 }
+.setting-controls > .reminder-frequency-trigger {
+  min-height: 44px;
+  justify-content: space-between;
+  padding-inline: 12px;
+  text-align: start;
+}
+.reminder-frequency-trigger svg, .reminder-frequency-options svg { flex: none; }
+.reminder-frequency-trigger svg { color: var(--subtle); }
+.reminder-frequency-options { display: grid; gap: 8px; }
+.reminder-frequency-options button {
+  min-height: 48px;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--canvas);
+  text-align: start;
+  font-weight: 600;
+}
+.reminder-frequency-options button[aria-pressed="true"] {
+  border-color: var(--night-teal-border, var(--teal));
+  background: var(--night-teal-surface, #e6f5f8);
+  color: var(--teal-ink);
+}
 .reminder-permission-help {
   margin: 0 0 16px;
   color: var(--subtle);

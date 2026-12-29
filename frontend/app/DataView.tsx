@@ -2,7 +2,7 @@ import { useLayoutEffect, useEffect, useEffectEvent, useRef, useState, type Chan
 import { App } from '@capacitor/app'
 import type { PermissionState } from '@capacitor/core'
 import {
-  ArrowLeft, ChevronRight, Cloud, HeartHandshake, ShieldCheck, SlidersHorizontal,
+  ArrowLeft, ChevronDown, ChevronRight, Cloud, HeartHandshake, ShieldCheck, SlidersHorizontal,
   Bell,
   CalendarDays,
   Check,
@@ -45,6 +45,11 @@ const RETENTION_OPTIONS = [
   { value: 90, label: '90 days' },
   { value: 365, label: '365 days' },
 ]
+
+const REMINDER_FREQUENCIES = {
+  'expected-start': 'Period due date only',
+  'period-days': 'Due date + days I log my period',
+} satisfies Record<ReminderPreferences['frequency'], string>
 
 interface SettingProps {
   icon: LucideIcon
@@ -121,6 +126,7 @@ export default function DataView({
 }: DataViewProps) {
   const [days, setDays] = useState<number>(history.days)
   const [reminders, setReminders] = useState(readReminderPreferences)
+  const [frequencyPickerOpen, setFrequencyPickerOpen] = useState(false)
   const [reminderPermission, setReminderPermission] = useState<PermissionState | null>(null)
   const [requestingPermission, setRequestingPermission] = useState(false)
   const permissionRequest = useRef(false)
@@ -464,16 +470,41 @@ export default function DataView({
           />
         </Setting>
         <Setting icon={CalendarDays} title="Frequency" detail="Choose an estimated start reminder or include days recorded as part of your period.">
-          <select
-            aria-label="Reminder frequency"
-            className="reminder-field"
-            value={reminders.frequency}
-            onChange={event => saveReminders({ frequency: event.target.value === 'period-days' ? 'period-days' : 'expected-start' })}
+          <button
+            type="button"
+            aria-label={`Reminder frequency: ${REMINDER_FREQUENCIES[reminders.frequency]}`}
+            aria-haspopup="dialog"
+            aria-expanded={frequencyPickerOpen}
+            className="reminder-field reminder-frequency-trigger"
+            onClick={event => {
+              event.currentTarget.focus()
+              setFrequencyPickerOpen(true)
+            }}
           >
-            <option value="expected-start">Period due date only</option>
-            <option value="period-days">Due date + days I log my period</option>
-          </select>
+            <span>{REMINDER_FREQUENCIES[reminders.frequency]}</span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </button>
         </Setting>
+        {frequencyPickerOpen && (
+          <Panel title="Reminder frequency" centered onClose={() => setFrequencyPickerOpen(false)}>
+            <div className="reminder-frequency-options">
+              {(['expected-start', 'period-days'] as const).map(frequency => (
+                <button
+                  type="button"
+                  key={frequency}
+                  aria-pressed={reminders.frequency === frequency}
+                  onClick={() => {
+                    if (reminders.frequency !== frequency) saveReminders({ frequency })
+                    setFrequencyPickerOpen(false)
+                  }}
+                >
+                  <span>{REMINDER_FREQUENCIES[frequency]}</span>
+                  {reminders.frequency === frequency && <Check size={18} aria-hidden="true" />}
+                </button>
+              ))}
+            </div>
+          </Panel>
+        )}
       </div>}
       {page === 'backup' && <div className="card">
         <Setting

@@ -776,7 +776,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, .import:focus-within
 
 @media (max-width: 720px) {
   .rhythm-row { grid-template-columns: 56px 1fr 104px; gap: 8px; }
-  .panel {
+  .panel:not(.panel-centered) {
     left: 0;
     top: auto;
     bottom: 0;
@@ -1103,7 +1103,7 @@ h1 { font-size: 32px; line-height: 1.25; font-weight: 700; letter-spacing: -.03e
   .facts small { font-size: 12px; }
   .facts strong { font-size: 18px; }
   .facts > div + div { padding-left: 8%; }
-  .panel { border-radius: 20px 20px 0 0; }
+  .panel:not(.panel-centered) { border-radius: 20px 20px 0 0; }
   .panel-footer { gap: 4px; padding: 12px; flex-wrap: wrap; }
   .panel-footer button { padding-inline: 10px; }
   .panel:has(.panel-footer.logging-actions) { padding-bottom: 0; }

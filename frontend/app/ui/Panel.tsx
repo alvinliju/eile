@@ -7,6 +7,7 @@ export interface PanelProps {
   title: ReactNode
   subtitle?: ReactNode
   open?: boolean
+  centered?: boolean
   busy?: boolean
   error?: string
   onClose?: () => void
@@ -25,6 +26,7 @@ export default function Panel({
   title,
   subtitle,
   open = true,
+  centered = false,
   busy = false,
   error = '',
   onClose,
@@ -42,7 +44,7 @@ export default function Panel({
       <Dialog.Portal>
         <Dialog.Overlay className="overlay" />
         <Dialog.Content
-          className="panel"
+          className={centered ? 'panel panel-centered' : 'panel'}
           ref={contentRef}
           aria-describedby={undefined}
           onEscapeKeyDown={onBack ? event => {
