@@ -470,8 +470,8 @@ export default function DataView({
             value={reminders.frequency}
             onChange={event => saveReminders({ frequency: event.target.value === 'period-days' ? 'period-days' : 'expected-start' })}
           >
-            <option value="expected-start">Expected start only</option>
-            <option value="period-days">Expected start and logged period days</option>
+            <option value="expected-start">Period due date only</option>
+            <option value="period-days">Due date + days I log my period</option>
           </select>
         </Setting>
       </div>}
