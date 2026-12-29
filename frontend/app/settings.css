@@ -35,6 +35,14 @@
 .setting-controls .switch.on { background: var(--teal); }
 .setting-controls .setting-switch-btn { min-height: 44px; padding-inline: 8px; border-radius: 999px; }
 .setting-controls .segmented-item { min-height: 34px; }
+.reminder-field {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--canvas);
+}
 @media (max-width: 900px) {
   .settings .card { padding: 0 18px; }
   .setting { grid-template-columns: 20px 1fr; gap: 12px; padding: 20px 0; }

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react'
 import {
   ArrowLeft, ChevronRight, Cloud, HeartHandshake, ShieldCheck, SlidersHorizontal,
+  Bell,
   CalendarDays,
   Check,
   Copy,
@@ -18,6 +19,9 @@ import {
 } from 'lucide-react'
 import { readPartnerShare } from './partnerShare'
 import { clearProfile, loadProfile } from './profile'
+import {
+  isReminderTime, readReminderPreferences, reminderPreferencesKey, writeReminderPreferences, type ReminderPreferences,
+} from './reminders'
 import Panel from './ui/Panel'
 import { useAndroidBackAction } from './androidBack'
 import SegmentedControl from './ui/SegmentedControl'
@@ -60,6 +64,7 @@ interface PendingAction {
 const titles = {
   profile: 'Personalize Eile',
   tracking: 'Cycle & tracking',
+  reminders: 'Period reminders',
   backup: 'Backup & import',
   privacy: 'Privacy & data',
   sync: 'Encrypted sync',
@@ -110,6 +115,7 @@ export default function DataView({
   onOpenOnboarding,
 }: DataViewProps) {
   const [days, setDays] = useState<number>(history.days)
+  const [reminders, setReminders] = useState(readReminderPreferences)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [note, setNote] = useState('')
@@ -124,6 +130,27 @@ export default function DataView({
   const submitting = useRef(false)
   const { periods, observations, date } = history
   useEffect(() => setDays(history.days), [history.days])
+
+  useEffect(() => {
+    function updateReminders(event: StorageEvent) {
+      if (event.storageArea === localStorage && (event.key === reminderPreferencesKey || event.key === null)) {
+        setReminders(readReminderPreferences())
+      }
+    }
+    window.addEventListener('storage', updateReminders)
+    return () => window.removeEventListener('storage', updateReminders)
+  }, [])
+
+  function saveReminders(change: Partial<ReminderPreferences>) {
+    try {
+      setReminders(writeReminderPreferences(change))
+      setError('')
+    } catch {
+      setError('Could not save your reminder preferences on this device.')
+    }
+  }
+
+  const reminderStatus = { off: 'Off', on: 'On', paused: 'Paused' }[reminders.status]
 
   async function attempt(action: () => void | Promise<void>) {
     if (submitting.current) return
@@ -259,6 +286,7 @@ export default function DataView({
         <section aria-label="Preferences" className="card settings-menu">
           {row('profile', Sprout, personalized ? 'Edit your profile, goals and favorites' : 'Choose what you want to track')}
           {row('tracking', CalendarDays, 'Calendar estimates ' + (showEstimates ? 'on' : 'off') + ' · Daily log shortcuts')}
+          {row('reminders', Bell, reminderStatus)}
           <button role="switch" aria-label="Night mode" aria-checked={nightMode} className="settings-link" onClick={onToggleNightMode}>
             <span className="settings-symbol"><MoonStar size={20} aria-hidden="true" /></span>
             Night mode
@@ -326,6 +354,49 @@ export default function DataView({
         </Setting>
         <Setting icon={SlidersHorizontal} title="Daily log shortcuts" detail="Show your preferred categories first. All categories stay available.">
           <button className="btn-outline" onClick={onCustomize}>Choose categories</button>
+        </Setting>
+      </div>}
+      {page === 'reminders' && <div className="card">
+        <Setting icon={Bell} title="Reminders" detail="Preferences are saved on this device. Notification delivery is coming later.">
+          <button
+            type="button"
+            role="switch"
+            aria-label="Period reminders"
+            aria-checked={reminders.status !== 'off'}
+            className="setting-switch-btn"
+            onClick={() => saveReminders({ status: reminders.status === 'off' ? 'on' : 'off' })}
+          >
+            {reminderStatus}
+            <span className={reminders.status !== 'off' ? 'switch on' : 'switch'} aria-hidden="true" />
+          </button>
+          {reminders.status !== 'off' && (
+            <button type="button" className="btn-outline" onClick={() => saveReminders({ status: reminders.status === 'paused' ? 'on' : 'paused' })}>
+              {reminders.status === 'paused' ? 'Resume' : 'Pause'} reminders
+            </button>
+          )}
+        </Setting>
+        <Setting icon={TimerReset} title="Time" detail="Use the local time on this device.">
+          <input
+            type="time"
+            aria-label="Reminder time"
+            className="reminder-field"
+            required
+            value={reminders.time}
+            onChange={event => {
+              if (isReminderTime(event.target.value)) saveReminders({ time: event.target.value })
+            }}
+          />
+        </Setting>
+        <Setting icon={CalendarDays} title="Frequency" detail="Choose an estimated start reminder or include days recorded as part of your period.">
+          <select
+            aria-label="Reminder frequency"
+            className="reminder-field"
+            value={reminders.frequency}
+            onChange={event => saveReminders({ frequency: event.target.value === 'period-days' ? 'period-days' : 'expected-start' })}
+          >
+            <option value="expected-start">Expected start only</option>
+            <option value="period-days">Expected start and logged period days</option>
+          </select>
         </Setting>
       </div>}
       {page === 'backup' && <div className="card">
