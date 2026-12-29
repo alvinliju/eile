@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AndroidBackContext, useAndroidBack } from './androidBack'
+import { useReminders } from './useReminders'
 import {
   ChartNoAxesColumn,
   CalendarDays,
@@ -187,6 +188,14 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
     }
     setPartnerLink(null)
   }
+
+  const reminderScheduleError = useReminders(history, showEstimates, () => {
+    if (partnerLink) closePartnerView()
+    open(null)
+    setShowOnboarding(false)
+    setEditingProfile(false)
+    navigate('Today')
+  })
 
   const registerBackAction = useAndroidBack(() => {
     if (partnerLink) {
@@ -510,6 +519,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
             onReload={reload}
             showEstimates={showEstimates}
             onToggleEstimates={shared.toggleEstimates}
+            reminderScheduleError={reminderScheduleError}
             nightMode={nightMode}
             onToggleNightMode={toggleNightMode}
             onOpenOnboarding={() => { setEditingProfile(true); setShowOnboarding(true) }}

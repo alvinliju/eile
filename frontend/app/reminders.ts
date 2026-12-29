@@ -1,4 +1,5 @@
 export const reminderPreferencesKey = 'eile.reminders.v1'
+export const reminderPreferencesEvent = 'eile:reminder-preferences'
 
 export interface ReminderPreferences {
   status: 'off' | 'on' | 'paused'
@@ -32,5 +33,6 @@ export function readReminderPreferences(): ReminderPreferences {
 export function writeReminderPreferences(change: Partial<ReminderPreferences>): ReminderPreferences {
   const next = { ...readReminderPreferences(), ...change }
   localStorage.setItem(reminderPreferencesKey, JSON.stringify(next))
+  window.dispatchEvent(new Event(reminderPreferencesEvent))
   return next
 }

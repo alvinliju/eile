@@ -84,6 +84,7 @@ export interface DataViewProps {
   history: HistoryState
   showEstimates: boolean
   onToggleEstimates: () => void
+  reminderScheduleError: boolean
   nightMode: boolean
   onToggleNightMode: () => void
   onReload: (fromSync?: boolean) => void
@@ -112,6 +113,7 @@ export default function DataView({
   history,
   showEstimates,
   onToggleEstimates,
+  reminderScheduleError,
   nightMode,
   onToggleNightMode,
   onReload,
@@ -416,7 +418,7 @@ export default function DataView({
         </Setting>
       </div>}
       {page === 'reminders' && <div className="card">
-        <Setting icon={Bell} title="Reminders" detail="Preferences are saved on this device. Notification delivery is coming later.">
+        <Setting icon={Bell} title="Reminders" detail="Eile sends these reminders on this device.">
           <button
             type="button"
             role="switch"
@@ -445,6 +447,9 @@ export default function DataView({
         )}
         {!supportsReminderPermission && (
           <p className="reminder-permission-help">Turn on reminders in the Eile app for iOS or Android.</p>
+        )}
+        {reminderScheduleError && (
+          <p className="reminder-permission-help" role="alert">Could not update notifications. Eile will try again when you reopen the app.</p>
         )}
         <Setting icon={TimerReset} title="Time" detail="Use the local time on this device.">
           <input

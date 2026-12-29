@@ -2,9 +2,12 @@ import { NUMERIC_KINDS, VALID_OBSERVATION_KINDS } from './catalog'
 import type { Observation, Period } from './types'
 
 // Compare calendar dates at UTC midnight so daylight saving never adds an hour.
-export function today(): string {
-  const now = new Date()
+export function today(now = new Date()): string {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
+}
+
+export function localDateTime(day: string, time: string): Date {
+  return new Date(`${day}T${time}:00`)
 }
 
 export function daysBetween(start: string, end: string): number {
