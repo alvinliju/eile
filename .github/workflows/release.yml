@@ -69,7 +69,7 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: 'platform-tools platforms;android-37'
+          packages: 'platform-tools platforms;android-37.0'
 
       - name: Build mobile web bundle & sync Capacitor Android
         env:
