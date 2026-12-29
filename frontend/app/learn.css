@@ -12,6 +12,12 @@
   letter-spacing: -.02em;
 }
 
+.learn-related-preview {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
 .learn-points {
   display: grid;
   align-content: start;

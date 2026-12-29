@@ -7,6 +7,30 @@ import './learn.css'
 export type LearnPage = 'topics' | { topic: Topic; fromTopics: boolean }
 export type OpenLearn = (page: LearnPage, triggerId: string) => void
 
+const periodPainTopic = topics.find(topic => topic.id === 'period-pain')
+
+export function CrampsGuideCard({ onOpen }: { onOpen: OpenLearn }) {
+  if (!periodPainTopic) return null
+
+  const triggerId = 'learn-cramps-guide'
+  return (
+    <section className="card learn-card" aria-labelledby="learn-cramps-title">
+      <h2 className="learn-preview-title" id="learn-cramps-title">Period cramps</h2>
+      <p className="learn-related-preview">Learn about possible causes of period cramps and when to seek care.</p>
+      <div className="learn-card-footer">
+        <button
+          id={triggerId}
+          type="button"
+          className="btn-outline learn-guide-link"
+          onClick={() => onOpen({ topic: periodPainTopic, fromTopics: false }, triggerId)}
+        >
+          Read about period cramps <ChevronRight size={15} aria-hidden="true" />
+        </button>
+      </div>
+    </section>
+  )
+}
+
 export default function LearnCard({ date, onOpen }: { date: string; onOpen: OpenLearn }) {
   const dayNumber = daysBetween('1970-01-01', date)
   const topicIndex = ((dayNumber % topics.length) + topics.length) % topics.length

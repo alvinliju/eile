@@ -21,6 +21,8 @@ The phone layout puts the ring above daily logging. The mode menu controls the s
 
 Today ends with a Health library card with a featured guide and key points. The featured guide rotates through the library in order, advancing once per local calendar day. **View all topics** opens a full-screen library with preview cards for periods, symptoms, contraception, and finding care. Each card includes key points, the source, and a **Read full guide** button that opens an original article bundled with Eile for offline reading. Each article links to its sources. When a clinical review is complete, the article shows the reviewer and date. Eile keeps no reading history.
 
+When the selected day on Today has a saved **Cramps** entry, a **Period cramps** card below the daily log opens the bundled **Period pain** guide. Eile matches the entry to the guide on the device. Removing the entry hides the card.
+
 ## 2. Data Model
 
 ### Civil Dates & Validation

@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://5-222-125-108.sslip.io/app/">Open Web App</a> ·
-  <a href="https://github.com/alvinliju/eile/releases/download/android-v1.1.0/Eile.1.1.0.apk">Download Android APK</a> ·
+  <a href="https://github.com/alvinliju/eile/releases/latest/download/eile-latest.apk">Download Android APK</a> ·
   <a href="SPEC.md">Read SPEC.md</a> ·
   <a href="LICENSE">MIT License</a>
 </p>

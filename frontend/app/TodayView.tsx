@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { AlignJustify, Check, ChevronDown, Activity, ChevronLeft, ChevronRight, Droplet, Heart, Moon, Pill, Plus, Smile, Sparkles, Thermometer, Waves } from 'lucide-react'
 import CycleRing from './CycleRing'
-import LearnCard, { type OpenLearn } from './LearnCard'
+import LearnCard, { CrampsGuideCard, type OpenLearn } from './LearnCard'
 import SoftIcon from './SoftIcons'
 import { formatDay, offsetDay, daysBetween } from './dates'
 import { computeCycleEstimates, computeCycleInsights, getCycleFertileWindow, getDayState, type DayIndexEntry } from './dayIndex'
@@ -269,6 +269,7 @@ void icons
 export default function TodayView(props: TodayViewProps) {
   const { history, dayIndex, day, setDay, navigate, openCycle, logPeriod, showEstimates, checkIn } = props
   const { date, periods } = history
+  const entries = getDayState(dayIndex, day).observations
   const start = offsetDay(day, -((new Date(day).getUTCDay() + 6) % 7))
   const insights = useMemo(() => computeCycleInsights(periods, date), [periods, date])
   const phaseGuide = useMemo(
@@ -291,7 +292,7 @@ export default function TodayView(props: TodayViewProps) {
     <div className="week" role="group" aria-label="Select day">
       {Array.from({ length: 7 }, (_, i) => <DateButton key={i} {...props} date={offsetDay(start, i)} week/>)}
     </div>
-    <div className={periods.length > 0 || getDayState(dayIndex, day).observations.length || history.notes?.[day] ? 'dashboard' : 'dashboard single-col'}>
+    <div className={periods.length > 0 || entries.length || history.notes?.[day] ? 'dashboard' : 'dashboard single-col'}>
       <CycleRing key={day} {...props}/>
       <div className="journal-column" id="daily-log">
         <button type="button" className="feel-today-pill" onClick={() => checkIn()}>
@@ -302,6 +303,7 @@ export default function TodayView(props: TodayViewProps) {
           <ChevronRight size={18} className="feel-today-chevron" aria-hidden="true" />
         </button>
         <DailyLog {...props} onlyLogged/>
+        {entries.some(entry => entry.kind === 'cramps') && <CrampsGuideCard onOpen={props.openLearn} />}
         {periods.length > 0 && <PhaseGuideCard guide={phaseGuide} />}
         {periods.length > 0 && (
           <section className="card overview-card" aria-label="My cycles">
