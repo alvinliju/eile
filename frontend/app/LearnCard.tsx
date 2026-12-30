@@ -19,6 +19,56 @@ const relatedGuides = [
     preview: 'Read about headaches around your period and when to get help.',
     button: 'Read about headaches',
   },
+  {
+    kind: 'blood_clots', topicId: 'period-blood-clots', title: 'Blood clots during your period',
+    preview: 'Learn what can cause clots and when bleeding needs medical care.',
+    button: 'Read about blood clots',
+  },
+  {
+    kind: 'fatigue', topicId: 'fatigue', title: 'Fatigue',
+    preview: 'See what to write down when you feel worn out and when to talk to a clinician.',
+    button: 'Read about fatigue',
+  },
+  {
+    kind: 'bloating', topicId: 'bloating', title: 'Bloating',
+    preview: 'See what to note if your belly feels full or tight, and when to get help.',
+    button: 'Read about bloating',
+  },
+  {
+    kind: 'tender_breasts', topicId: 'tender-breasts', title: 'Tender breasts',
+    preview: 'Learn why your breasts may feel sore before your period and when to get help.',
+    button: 'Read about tender breasts',
+  },
+  {
+    kind: 'backache', topicId: 'backache', title: 'Backache',
+    preview: 'See how backache can relate to your period, what to log and when to get help.',
+    button: 'Read about backache',
+  },
+  {
+    kind: 'nausea', topicId: 'nausea', title: 'Nausea',
+    preview: 'Find out what to note when you feel sick to your stomach and when to get help.',
+    button: 'Read about nausea',
+  },
+  {
+    kind: 'acne', topicId: 'acne', title: 'Acne',
+    preview: 'See how breakouts can relate to your period, what to write down and when to get help.',
+    button: 'Read about acne',
+  },
+  {
+    kind: 'body_ache', topicId: 'joint-muscle-aches', title: 'Joint and muscle aches',
+    preview: 'Learn why aches can flare before a period and which symptoms need medical care.',
+    button: 'Read about joint and muscle aches',
+  },
+  {
+    kind: 'hot_flashes', topicId: 'hot-flashes', title: 'Hot flashes',
+    preview: 'Find out what can cause sudden waves of heat and when to talk to a clinician.',
+    button: 'Read about hot flashes',
+  },
+  {
+    kind: 'dizziness', topicId: 'dizziness', title: 'Dizziness',
+    preview: 'Learn what can make you feel faint or unsteady and when to get medical help.',
+    button: 'Read about dizziness',
+  },
 ]
 
 export function RelatedGuides({ entries, onOpen }: { entries: Observation[]; onOpen: OpenLearn }) {
@@ -26,6 +76,8 @@ export function RelatedGuides({ entries, onOpen }: { entries: Observation[]; onO
   const [visibleIndex, setVisibleIndex] = useState(0)
   const guides = relatedGuides.flatMap(guide => {
     if (!entries.some(entry => entry.kind === guide.kind)) return []
+    if (guide.kind === 'blood_clots' && entries.some(entry =>
+      entry.kind === 'blood_clots_none' || entry.kind === 'blood_clots_unknown')) return []
     const topic = topics.find(item => item.id === guide.topicId)
     return topic ? [{ ...guide, topic }] : []
   })
@@ -160,7 +212,8 @@ export function LearnView({ page, onPage, onBack }: {
         <article className="card learn-reader" aria-labelledby="learn-page-heading">
           <img className="learn-article-image" src={topic.image} alt="" width="960" height="640" />
           <p>{topic.intro}</p>
-          {topic.review && (
+          {topic.review === 'pending' && <small>Clinical review pending</small>}
+          {topic.review && topic.review !== 'pending' && (
             <small>Clinically reviewed by {topic.review.by} · <time dateTime={topic.review.on}>{topic.review.on}</time></small>
           )}
           {topic.sections.map(section => (
