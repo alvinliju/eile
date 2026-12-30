@@ -212,7 +212,6 @@ export function LearnView({ page, onPage, onBack }: {
         <article className="card learn-reader" aria-labelledby="learn-page-heading">
           <img className="learn-article-image" src={topic.image} alt="" width="960" height="640" />
           <p>{topic.intro}</p>
-          {topic.review === 'pending' && <small>Clinical review pending</small>}
           {topic.review && topic.review !== 'pending' && (
             <small>Clinically reviewed by {topic.review.by} · <time dateTime={topic.review.on}>{topic.review.on}</time></small>
           )}

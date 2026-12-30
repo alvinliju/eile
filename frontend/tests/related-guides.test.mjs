@@ -92,13 +92,13 @@ for (const { kind, id, title, button } of [
     assert.doesNotMatch(renderDay(loggedDay, observations.slice(1)), button)
   })
 
-  test(`${title} is in the library and shows its clinical review status`, () => {
+  test(`${title} is in the library without a pending clinical review label`, () => {
     const markup = renderToStaticMarkup(createElement(LearnView, { page: 'topics' }))
     assert.ok(markup.includes(`>${title}</`))
 
     const topic = topics.find(item => item.id === id)
     assert.ok(topic)
     const article = renderToStaticMarkup(createElement(LearnView, { page: { topic, fromTopics: true } }))
-    assert.match(article, /Clinical review pending/)
+    assert.doesNotMatch(article, /Clinical review pending/)
   })
 }
