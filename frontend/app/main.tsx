@@ -285,7 +285,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
   })
 
   useEffect(() => {
-    if (Capacitor.getPlatform() !== 'android') return
+    if (!Capacitor.isNativePlatform()) return
     let active = true
     const listener = NativeApp.addListener('appUrlOpen', ({ url }) => {
       if (active && url === logTodayWidgetUrl) setWidgetCheckInPending(true)
