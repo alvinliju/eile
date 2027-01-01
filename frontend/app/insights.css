@@ -1,6 +1,7 @@
 /* Today overview & Insights layout */
 .today-overview {
-  align-items: start;
+  display: grid;
+  gap: 20px;
 }
 .overview-card {
   gap: 12px;

@@ -360,9 +360,8 @@ export default function TodayView(props: TodayViewProps) {
         )}
       </div>
     </div>
-    {periods.length > 0 && <div className="today-overview">
-
-      <section className="card overview-card" aria-label="Recent cycles">
+    <div className="today-overview">
+      {periods.length > 0 && <section className="card overview-card" aria-label="Recent cycles">
         <div className="section-title">
           <h2>Recent cycles</h2>
           <button type="button" onClick={() => navigate('Insights')}>See all <ChevronRight size={15}/></button>
@@ -413,8 +412,8 @@ export default function TodayView(props: TodayViewProps) {
         <button type="button" className="btn-outline log-prev-btn" onClick={logPeriod}>
           <Plus size={15} /> Log previous cycle
         </button>
-      </section>
-    </div>}
-    <LearnCard date={date} onOpen={props.openLearn} />
+      </section>}
+      <LearnCard date={date} onOpen={props.openLearn} />
+    </div>
   </>
 }
