@@ -1,5 +1,7 @@
-import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { App as NativeApp } from '@capacitor/app'
+import { Capacitor } from '@capacitor/core'
 import { AndroidBackContext, useAndroidBack } from './androidBack'
 import { useReminders } from './useReminders'
 import {
@@ -44,6 +46,7 @@ const Onboarding = lazy(() => import('./Onboarding'))
 const PartnerReader = lazy(() => import('./PartnerReader'))
 
 const nightModeKey = 'eile.nightMode.v1'
+const logTodayWidgetUrl = 'app.eile.tracker://widget/log-today'
 
 function readNightMode() {
   try {
@@ -108,6 +111,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
   const [editingPeriods, setEditingPeriods] = useState<EditingPeriodsState | null>(null)
   const [editingProfile, setEditingProfile] = useState(false)
   const [showOnboarding, setShowOnboarding] = useState<boolean>(() => needsOnboarding(readHistory()))
+  const [widgetCheckInPending, setWidgetCheckInPending] = useState(false)
   const [showEstimates, setEstimates] = useState<boolean>(readShowEstimates)
   const [nightMode, setNightMode] = useState(initialNightMode)
   const [partnerLink, setPartnerLink] = useState<PartnerLink | null>(() =>
@@ -270,6 +274,36 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
       document.removeEventListener('visibilitychange', resume)
     }
   }, [history, selected])
+
+  const openWidgetCheckIn = useEffectEvent(() => {
+    if (document.hidden) return
+    if (partnerLink) closePartnerView()
+    reload()
+    navigate('Today')
+    open({ type: 'check-in' })
+    setWidgetCheckInPending(false)
+  })
+
+  useEffect(() => {
+    if (Capacitor.getPlatform() !== 'android') return
+    let active = true
+    const listener = NativeApp.addListener('appUrlOpen', ({ url }) => {
+      if (active && url === logTodayWidgetUrl) setWidgetCheckInPending(true)
+    })
+    return () => {
+      active = false
+      void listener.then(handle => handle.remove())
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!widgetCheckInPending || showOnboarding) return
+    // Let the normal foreground refresh run before opening the check-in.
+    const openWhenVisible = () => openWidgetCheckIn()
+    document.addEventListener('visibilitychange', openWhenVisible)
+    openWhenVisible()
+    return () => document.removeEventListener('visibilitychange', openWhenVisible)
+  }, [showOnboarding, widgetCheckInPending])
 
   useEffect(() => {
     function onHashChange() {
@@ -542,7 +576,7 @@ function App({ initialNightMode }: { initialNightMode: boolean }) {
           />
         )}
         {dialog?.type === 'check-in' && (
-          <CheckInModal day={day} history={appHistory} onClose={close} onSaved={() => {
+          <CheckInModal key={day} day={day} history={appHistory} onClose={close} onSaved={() => {
             reload()
             close()
             showSaveNotice('Check-in saved')

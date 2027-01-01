@@ -4,4 +4,5 @@
     <string name="title_activity_main">Eile</string>
     <string name="package_name">app.eile.tracker</string>
     <string name="custom_url_scheme">app.eile.tracker</string>
+    <string name="log_today_widget_label">Log today</string>
 </resources>
