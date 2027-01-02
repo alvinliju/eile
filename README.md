@@ -121,6 +121,8 @@ Eile runs comfortably on a single small VPS (such as a Hetzner CX22) or as a sta
 - **Rust sync server:** Use [deploy/eile-blobstore.service](deploy/eile-blobstore.service) and [deploy/Caddyfile](deploy/Caddyfile). Set `RESEND_API_KEY` and `RESEND_FROM` in `/etc/eile/blobstore.env` to deliver 6-digit sign-in codes via Resend.
 - **Automated releases:** Pushing a `v*` tag triggers [.github/workflows/release.yml](.github/workflows/release.yml) to build the web bundle, Linux `eile-blobstore` binary, and Android APK (`eile-latest.apk`), publish a GitHub Release with `SHA256SUMS.txt`, and optionally deploy to Hetzner.
 
+The [monthly adoption report](docs/monthly-adoption.md) explains how to record aggregate store figures and registered account totals privately without adding client tracking.
+
 ## Contributing & Feedback
 
 Found a bug, a confusing flow, or something you wish Eile did better? Open an issue or write directly to [alvinliju44@gmail.com](mailto:alvinliju44@gmail.com). Before making changes, read [AGENTS.md](AGENTS.md) and [SPEC.md](SPEC.md).
